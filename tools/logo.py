@@ -1,4 +1,4 @@
-"""The kern logo: a stem and a detached chevron that read as the letter k, the pipe
+"""The kaze logo: a stem and a detached chevron that read as the letter k, the pipe
 `|>` and a play button, followed by e r n in geometric monoline. Run from the repo
 root to regenerate docs/assets/{logo,mark}.svg and the site favicon."""
 import math
@@ -62,7 +62,7 @@ def wordmark(color, margin=40):
     width = x - gap + margin
     body = "\n  ".join(parts)
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width:.0f} 300" '
-            f'width="{width:.0f}" height="300" role="img" aria-label="kern">\n  {body}\n</svg>\n')
+            f'width="{width:.0f}" height="300" role="img" aria-label="kaze">\n  {body}\n</svg>\n')
 
 
 def mark(color, size=300, plate=None):
@@ -71,7 +71,7 @@ def mark(color, size=300, plate=None):
     body = "\n    ".join(parts)
     bg = f'  <rect width="{size}" height="{size}" rx="{size / 8:.0f}" fill="{plate}"/>\n' if plate else ""
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}" '
-            f'width="{size}" height="{size}" role="img" aria-label="kern">\n{bg}'
+            f'width="{size}" height="{size}" role="img" aria-label="kaze">\n{bg}'
             f'  <g transform="translate({ox:.1f},{oy:.1f})">\n    {body}\n  </g>\n</svg>\n')
 
 

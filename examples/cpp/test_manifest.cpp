@@ -25,7 +25,7 @@ void expect_throw(Fn&& fn, const char* label) {
 }
 
 void test_minimal_example_parses(const std::filesystem::path& root) {
-    auto m = kern::Manifest::load((root / "examples" / "minimal.json").string());
+    auto m = kaze::Manifest::load((root / "examples" / "minimal.json").string());
     assert(m.model == "toy");
     assert(m.vars_max.size() == 1 && m.vars_max.at("tokens") == 1024);
     assert(m.buffer_bytes("x") == 1024 * 64 * 2);
@@ -33,7 +33,7 @@ void test_minimal_example_parses(const std::filesystem::path& root) {
 }
 
 void test_constants_expansion_and_expressions() {
-    auto v = kern::json::parse(R"({
+    auto v = kaze::json::parse(R"({
         "schema_version": 7,
         "model": "const-test",
         "constants": {"H": 64, "MAX_T": 128},
@@ -42,23 +42,23 @@ void test_constants_expansion_and_expressions() {
         "ops": {},
         "programs": {}
     })");
-    auto m = kern::Manifest::from_json(v);
+    auto m = kaze::Manifest::from_json(v);
     assert(m.vars_max.at("tokens") == 128);
     assert(m.buffer_bytes("x") == 128 * 64 * 2);
 
-    kern::VarMap vals = {{"tokens", 17}};
-    assert(kern::eval_expr(kern::json::parse(R"({"ceil_div": ["tokens", 16]})"), vals) == 2);
-    assert(kern::eval_expr(kern::json::parse(R"({"mul": [{"add": ["tokens", 1]}, 4]})"), {{"tokens", 3}}) == 16);
-    assert(kern::eval_expr(kern::json::parse(R"({"clamp": ["tokens", 10, 8]})"), {{"tokens", 15}}) == 5);
-    expect_throw([&] { kern::eval_expr(kern::json::parse(R"({"sub": ["tokens", 1]})"), vals); }, "invalid expr");
+    kaze::VarMap vals = {{"tokens", 17}};
+    assert(kaze::eval_expr(kaze::json::parse(R"({"ceil_div": ["tokens", 16]})"), vals) == 2);
+    assert(kaze::eval_expr(kaze::json::parse(R"({"mul": [{"add": ["tokens", 1]}, 4]})"), {{"tokens", 3}}) == 16);
+    assert(kaze::eval_expr(kaze::json::parse(R"({"clamp": ["tokens", 10, 8]})"), {{"tokens", 15}}) == 5);
+    expect_throw([&] { kaze::eval_expr(kaze::json::parse(R"({"sub": ["tokens", 1]})"), vals); }, "invalid expr");
 }
 
 void test_constants_do_not_substitute_reference_names(const std::filesystem::path& root) {
-    auto raw = kern::json::parse_file((root / "examples" / "minimal.json").string());
-    raw.as_object()["constants"] = kern::json::parse(R"({"x": 64, "tokens": 32})");
-    raw.as_object()["buffers"].as_object()["w"].as_object()["shape"] = kern::json::parse(R"(["x"])");
+    auto raw = kaze::json::parse_file((root / "examples" / "minimal.json").string());
+    raw.as_object()["constants"] = kaze::json::parse(R"({"x": 64, "tokens": 32})");
+    raw.as_object()["buffers"].as_object()["w"].as_object()["shape"] = kaze::json::parse(R"(["x"])");
 
-    auto m = kern::Manifest::from_json(raw);
+    auto m = kaze::Manifest::from_json(raw);
     const auto& w_shape = m.raw.at("buffers").at("w").at("shape").as_array();
     assert(w_shape.size() == 1 && w_shape[0].as_int() == 64);
     const auto& args = m.raw.at("programs").at("step").at("calls").as_array()[0].at("args").as_array();
@@ -67,12 +67,12 @@ void test_constants_do_not_substitute_reference_names(const std::filesystem::pat
 }
 
 void test_unsupported_schema_version_raises() {
-    auto v = kern::json::parse(R"({"schema_version": 6, "model": "old", "buffers": {}, "ops": {}, "programs": {}})");
-    expect_throw([&] { kern::Manifest::from_json(v); }, "schema_version 6");
+    auto v = kaze::json::parse(R"({"schema_version": 6, "model": "old", "buffers": {}, "ops": {}, "programs": {}})");
+    expect_throw([&] { kaze::Manifest::from_json(v); }, "schema_version 6");
 }
 
 void test_protocol_projection() {
-    auto v = kern::json::parse(R"({
+    auto v = kaze::json::parse(R"({
         "schema_version": 7,
         "model": "spec-test",
         "vars": {
@@ -105,7 +105,7 @@ void test_protocol_projection() {
             "round": {"batch": {"groups": 16, "rows": 16}, "graph": true, "calls": [{"op": "emit_round", "args": [{"buf": "verify_tokens"}, {"buf": "accepted"}]}]}
         }
     })");
-    auto m = kern::Manifest::from_json(v);
+    auto m = kaze::Manifest::from_json(v);
     auto once = m.once_programs();
     assert((once == std::vector<std::string>{"load_a", "load_b"}));
 
@@ -127,7 +127,7 @@ void test_protocol_projection() {
 
 void test_sha256() {
     const char* s = "abc";
-    auto h = kern::detail::sha256_hex(reinterpret_cast<const uint8_t*>(s), 3);
+    auto h = kaze::detail::sha256_hex(reinterpret_cast<const uint8_t*>(s), 3);
     assert(h == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 }
 

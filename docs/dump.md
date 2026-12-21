@@ -91,12 +91,12 @@ a call requires those dependencies and restoration of its before images.
 
 ## Capturing a real invocation
 
-`kern dump` uses the same single-sequence input staging and generation driver as
-`kern run`. Select a protocol program and one zero-based invocation of it, then
+`kaze dump` uses the same single-sequence input staging and generation driver as
+`kaze run`. Select a protocol program and one zero-based invocation of it, then
 choose exact call labels or zero-based call indices:
 
 ```sh
-kern dump target --program <program> --invocation 1 \
+kaze dump target --program <program> --invocation 1 \
   --call-label <label1>,<label2> --out /tmp/operator-dump
 ```
 
@@ -178,4 +178,4 @@ Call labels are exact matches. Repeated labels select every matching index;
 the index distinguishes their records. `--call-index` and `--call-label` are
 mutually exclusive, and at least one is required. Existing `--probe-dir`
 remains a separate activation-comparison workflow and cannot be combined with
-`kern dump`.
+`kaze dump`.

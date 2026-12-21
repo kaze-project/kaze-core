@@ -1,14 +1,14 @@
-# kern test：一次 kernel 替换的证据
+# kaze test：一次 kernel 替换的证据
 
 > Qwen3-4B commands and measurements below are historical. The old fixtures
-> and capture scripts are available at [the last core revision](https://github.com/pegainfer-project/kern/tree/8b25c07).
+> and capture scripts are available at [the last core revision](https://github.com/kaze-project/kaze-core/tree/8b25c07).
 > Current dense Qwen3 development lives in [kern-qwen3](https://github.com/pegainfer-project/kern-qwen3);
 > the legacy DSpark path is not part of that repository.
 
 
-kern test v2 由一个个套件组成，现在只有一个：**e2e_logits**——候选沿基线录下的 token
+kaze test v2 由一个个套件组成，现在只有一个：**e2e_logits**——候选沿基线录下的 token
 逐位置重新打分，平均 KL 不超过阈值就 PASS。原来基于 span 的 A/B（本文后半，从
-"基于 span 的 A/B"起）暂存不动，`kern test <target>` 照旧是它；它原来的"录好的参考"
+"基于 span 的 A/B"起）暂存不动，`kaze test <target>` 照旧是它；它原来的"录好的参考"
 一节被 e2e_logits 取代、已删。设计定于 2026-10-19（背景：博客《在 agent 时代如何快速
 验证 kernel 对精度的影响》与 `Pegainfer/kern-prompts` 数据集）。
 
@@ -55,9 +55,9 @@ logprob（不判 perplexity）；producer 列（一个文件一个 producer）�
 
 ### 渲染
 
-record 用 kern-serve 那条路渲染：OpenAI JSON → vLLM 的 `ChatRequest` → 按 checkpoint 目录
+record 用 kaze-serve 那条路渲染：OpenAI JSON → vLLM 的 `ChatRequest` → 按 checkpoint 目录
 `config.json` 的 `model_type` 选渲染器 → token。录出来的 prompt 与线上逐 token 一致，
-`crates/` 里仍然没有一行 chat template。代价是 `kern` binary 依赖 vLLM 的前端 crate
+`crates/` 里仍然没有一行 chat template。代价是 `kaze` binary 依赖 vLLM 的前端 crate
 （`vllm-chat`、`vllm-text`），构建和运行都要 libssl（不要 protoc）。test 只读 token，
 不渲染。
 
@@ -67,7 +67,7 @@ record 用 kern-serve 那条路渲染：OpenAI JSON → vLLM 的 `ChatRequest` �
 
 1. prefill：prompt 按 chunk 走 chunk program，最后一个位置的分布预测 `output[0]`
    （chunk program 不交 token 的 manifest，最后一个 prompt token 改走 decode，同
-   `kern run`）；
+   `kaze run`）；
 2. decode 第 k 步：喂 `output[k−1]`，跑 decode program，分布预测 `output[k]`。
 
 和自由生成只差喂进去的 token 是谁的；KV、循环状态都是候选自己一步步算的，中途不注入
@@ -92,7 +92,7 @@ loop:
     喂完的行退场，释放 lease
 ```
 
-- prefill 与 decode 不混在一个 call；不补 bucket、不捕 graph（那是 kern-serve 的事，由
+- prefill 与 decode 不混在一个 call；不补 bucket、不捕 graph（那是 kaze-serve 的事，由
   它的 e2e 门禁管）；chunk 大小不是参数。
 - 按长度排序只为墙钟：长行和许多短行同批跑，不会最后剩它用 bs=1 磨完。
 - 覆盖靠时间表自然产生：行陆续退场，batch 从满降到 1，`forward()` 随之换到上限更小的
@@ -280,47 +280,47 @@ the tool does not judge by it (`roadmap.md`).
 ### 用法
 
 ```bash
-kern test e2e-logits record \
+kaze test e2e-logits record \
   --manifest base.json --kernels kernels/ --weights <checkpoint dir> \
   --questions standard.parquet --seed 0 [--temperature 1.0 --top-k 20 --top-p 0.95] [--max-new 512] \
   --out base-standard.parquet
 
-kern test e2e-logits \
+kaze test e2e-logits \
   --manifest cand.json --kernels kernels/ --weights <checkpoint dir> \
   --reference base-standard.parquet [--kl <nats>] [--gpu 0] [--out cand-standard.parquet]
 ```
 
-只有命令行参数，不读 kern.toml，没有默认路径。带 topology 的 manifest 跑法同下文"多
+只有命令行参数，不读 kaze.toml，没有默认路径。带 topology 的 manifest 跑法同下文"多
 rank"：一个 rank 一张卡（`--gpu 0,1,2,3`，或 `--gpu 0` 从它起连续取，缺省 0），所有
 rank 喂同一批序列、同时发射，lease 全 rank 都拿到才算拿到，分布从 rank 0 读。
 stderr 出进度，stdout 一行一个事实、最后一行是判定，退出码 0 PASS / 1 FAIL / 2 出错（用法、输入、设备）。
 
 ### 不在这个套件里
 
-span A/B、噪声地板、归因（暂存）；perf（`kern bench`）；设备上的采样 kernel、跑两遍
+span A/B、噪声地板、归因（暂存）；perf（`kaze bench`）；设备上的采样 kernel、跑两遍
 逐位相同、spec 的 verify program（以后各自成套件）；bucket 补齐与 graph 下的数值
-（kern-serve 的 e2e 门禁）。
+（kaze-serve 的 e2e 门禁）。
 
 ## 基于 span 的 A/B（暂存）
 
-`kern test` 拿两份 manifest——A（参考，**默认正确**）和 B（候选）——
+`kaze test` 拿两份 manifest——A（参考，**默认正确**）和 B（候选）——
 产出一份 test report：换掉的东西在哪、每个 span 数值上等不等价、随机输入
 下是否一致、快了多少。老 program 就是 oracle；manifest 里**没有阈值**。
 
 ```bash
-./target/release/kern test qwen3-4b --out test-report.json   # A/B/kernels/weights 来自 kern.toml 的 target
-./target/release/kern test \                                 # 或全用 flag（没有 kern.toml 时）
+./target/release/kaze test qwen3-4b --out test-report.json   # A/B/kernels/weights 来自 kaze.toml 的 target
+./target/release/kaze test \                                 # 或全用 flag（没有 kaze.toml 时）
   --reference examples/qwen3-4b.json --manifest examples/qwen3-4b-silu-mined.json \
   --kernels kernels --weights weights/Qwen3-4B --out test-report.json
                                   # --diff-only 只看静态 diff；--no-perf 跳过计时
                                   # --no-graph-step / --no-sweep 关掉 TPOT graph 计时 / prefill 扫描
 ```
 
-`kern.toml`（`crates/kern-run/src/config.rs` 有完整说明）里一个 target 就是
+`kaze.toml`（`crates/kaze-run/src/config.rs` 有完整说明）里一个 target 就是
 `manifest`（B）+ `reference`（A，用户自己拷一份信得过的）+ `kernels` +
-`weights`。`kern test` 一次只测一个 target：只有一个就不用点名，有多个必须
+`weights`。`kaze test` 一次只测一个 target：只有一个就不用点名，有多个必须
 点名；target 没有 `reference` 直接报错——没有 A 就没有测试。要跑全部，
-shell 里 for 一下。target 的名字用户随便起，kern 不解释。
+shell 里 for 一下。target 的名字用户随便起，kaze 不解释。
 
 报告走 stdout，一行一个事实：行首是段名（`diff` / `tap` / `local` /
 `logits` / `noise` / `perf` / `sweep` / `roofline`），事实之间用
@@ -378,13 +378,13 @@ logits 的 program、A 自己不确定）报 INCONCLUSIVE（退出码 2）。
 ## 多 rank：一侧可以是几张卡
 
 带 `topology` 的 SPMD manifest（`groups.ep = 4`）一侧就是 4 个 rank：
-`kern test --gpu 0,1,2,3`（或 `--gpu 0`，从它起连续取），每个 rank 各自
+`kaze test --gpu 0,1,2,3`（或 `--gpu 0`，从它起连续取），每个 rank 各自
 一个 runtime、各自的 `{ep}` 权重分片，`export_handles / import_peers` 连
 上 peer buffer，`once` program 跑过，之后每个 rank 是一个 `Caller`，**全部
 喂同一条序列**（EP 下每个 rank 看到的是同一批 token，这正是 serve 里的
 情形）。`Side` 的方法里，动字节的都点名 rank（`read(q, ..)`、
 `load_state(q, ..)`），跑东西的（`run / time / capture`）一律全 rank 同时
-发——span 里的集合通信要等 peer 一起发射才会返回——由 kern-run 里的
+发——span 里的集合通信要等 peer 一起发射才会返回——由 kaze-run 里的
 `Ranks` 一 rank 一线程扇出，最慢的 rank 回来才算回来；哪个 rank 报错就
 点它的名，600 s 没回来的 rank 视为挂死（peer 死了它在等），进程退出 2。
 计时取最慢 rank 的每 call 时间：这是一步真正等的。
@@ -399,13 +399,13 @@ state 也逐 rank 列。A、B 的 rank 数必须相同，否则 replay 直接报
 的 frontier 读与写集合，地址数组本身（装载期常量）不进。B 若不再用
 peer（比如换成 fused 核），目标就成了单侧写，报告点名不比较。
 
-## 结构：kern-test 是独立 crate
+## 结构：kaze-test 是独立 crate
 
-harness 在 `crates/kern-test`，只依赖 kern-manifest，不碰 CUDA，在
+harness 在 `crates/kaze-test`，只依赖 kaze-manifest，不碰 CUDA，在
 `default-members` 里，测试在 host 上跑。它对两个 `Side` 说话——一个
 trait，方法是"跑这段 call、读这个 buffer、把这块 state 存进你那边的一个
-句柄"——`kern` binary（kern-run）用 `Runtime` 实现真的那一侧，并保留
-`kern test` 子命令；`crates/kern-test/tests/common` 里有一个 host 上的
+句柄"——`kaze` binary（kaze-run）用 `Runtime` 实现真的那一侧，并保留
+`kaze test` 子命令；`crates/kaze-test/tests/common` 里有一个 host 上的
 假 Side：一个 2 层 × 4 维 × 16 词表的解释器族，`embed / scale / mix /
 head` 四个 op，每个 entry 名对应一种行为（`scale_same` 无操作替换、
 `scale_negzero` 只差符号零、`scale_round` 差一次舍入、`scale_drift` 漂
@@ -425,12 +425,12 @@ primary context，指针互相可见。**比较也在设备上做**：`Side` 有
 原语——`compare`（两段字节按 dtype 逐元素比，回 5 个计数）、`changed`
 （两段字节按 64 B 块出差异 bitmap，回区间；state 的 write-set 就这么找，
 不再整块读回 host 逐字节 diff）、`logits`（每行 argmax / margin / KL /
-top-20 重合 / A 的 token 在 B 里的名次，一 block 一行）——kern-runtime 里
+top-20 重合 / A 的 token 在 B 里的名次，一 block 一行）——kaze-runtime 里
 是三个 kernel（`compare.cu`，PTX 随源码入库、driver JIT）。
 A 的参考输出、logits 行全留在设备侧 scratch，
 CPU 只拿事实：计数、ulp、区间、KL。host 的 `compare` / `changed_blocks` /
 `logit_stats` 仍是定义，假 Side 用它们，kernel 对它们做性质测试
-（`cargo test -p kern-run --test device_compare -- --ignored`，要一张 GPU；
+（`cargo test -p kaze-run --test device_compare -- --ignored`，要一张 GPU；
 每种 dtype 随机字节、每种操作数、非 64 整倍数长度、7 到 129280 列的行）。
 真正过 host 的字节只剩：write-set 里的几 KB、有 domain 的整数输出、e2e
 的 output buffer。
@@ -528,7 +528,7 @@ shuffle / resample 之后 attention 的 q 与 KV 已不对应，比出来的差�
 不说明；jitter 说的事 noise floor 已经说了。换核会出的 bug 各有别的段在
 覆盖（布局、边界行：tap；形状：perf 的 token 扫描；确定性：noise；
 时间：多步 workload），两个真机 case 和几十次 fixture 它从未改变过一次
-判定，却占 DSv4.1 EP4 一次 `kern test` 的 5 分钟（A 侧单线程 CPU 逐元素
+判定，却占 DSv4.1 EP4 一次 `kaze test` 的 5 分钟（A 侧单线程 CPU 逐元素
 扰动 21 G 个 bf16）和几百行代码。要"B 在 workload 之外也像 A"这条证据，
 换一个 `--seed` 再跑一遍：端到端、走 KL、每一行可解释。fuzz 唯一留下的
 是它的后置条件：B 端到端写出的 output 若声明了 domain，每个元素必须落
@@ -537,10 +537,10 @@ shuffle / resample 之后 attention 的 q 与 KV 已不对应，比出来的差�
 ## driver
 
 manifest 不规定 program 叫什么；能把真实 workload 喂进去的是 **driver**
-（`crates/kern-run/src/lib.rs` 的 `Caller`：知道 `token_ids` /
+（`crates/kaze-run/src/lib.rs` 的 `Caller`：知道 `token_ids` /
 `positions` / `slot_mapping` 怎么填、prefill 按 chunk 推位置、`tokens`
-是 prefill 的尺寸符号）。它是模型家族契约，`kern run` 与 `kern test`
-共用，目前只有 qwen3 一份。kern test 遍历 manifest 的 programs；变了但
+是 prefill 的尺寸符号）。它是模型家族契约，`kaze run` 与 `kaze test`
+共用，目前只有 qwen3 一份。kaze test 遍历 manifest 的 programs；变了但
 driver 不会 stage 的 program 在 TAP 里标红、判 INCONCLUSIVE。
 
 ## 判定
@@ -595,7 +595,7 @@ runtime，PERF 1.8 s。
 第一次多 rank 运行：A = `a-paged`（paged attention），B = `b-fused`（fused
 decode + fp8 `attention_raw`），2026-09-10 的 A/B 对，4 rank × 1 GPU，
 `--capacity 512 --prefill 64 --chunk 64 --decode-steps 8 --no-sweep`（存档
-`~/bench_results/2026-09-15-kern-test-multirank/`）。20 个 op 换掉，三个
+`~/bench_results/2026-09-15-kaze-test-multirank/`）。20 个 op 换掉，三个
 program 各 120–129 个 span，`load`（once）也有 span 但不算未驱动。
 
 - 时间：装 A 34 s → record 364 s（workload 本身 3 s，其余是每个 span
@@ -678,24 +678,24 @@ Engram 表在 HBM）对 B300 的 148-SM 实例**：整块快照时，换 `dsv41_
 是 20–40 ms 一次，三千多次就是 record 那 65 s）。剩下的 record 22.7 s 主要是
 16 万段各一次同步 D2D（`save` 每段一次分配加拷贝）。gen 的 manifest 之前没给
 `input_ids` 声明 vocab 域（workload 抽不到 token），DSv4.1 的 `gen.py`（今在
-[kern-dsv41-flash](https://github.com/pegainfer-project/kern-dsv41-flash)）现在给
+[kaze-dsv41-flash](https://github.com/kaze-project/kaze-dsv41-flash)）现在给
 `input_ids` / `anchor_token` 加 `index_into embed.weight`。存档
 `~/bench_results/2026-09-15-dsv41-e2e-swap/`。
 
 ## 位置
 
-- 静态 diff、frontier、录制、重放、比较、报告全在 `crates/kern-test`
+- 静态 diff、frontier、录制、重放、比较、报告全在 `crates/kaze-test`
   （`diff.rs` / `compare.rs` / `workload.rs` / `report.rs` / `harness.rs`
   录 A、`replay.rs` 放 B 并判定，`lib.rs` 的 `Side` trait 是与设备之间唯
-  一的边界；e2e_logits 的纯逻辑在 `e2e.rs`：schema、组批、采样、打分、判定）；`kern test` 子命令、`Side` 的真实现（`Ranks`：每 rank 一个
-  `Caller`，`Buf = Scratch`）和 kern.toml 解析在
-  `crates/kern-run/src/test.rs`（caller 契约在 `crates/kern-run/src/lib.rs`，
-  和 `kern run` 共用）；e2e_logits 的命令行与驱动循环在 `crates/kern-run/src/e2e.rs`。
+  一的边界；e2e_logits 的纯逻辑在 `e2e.rs`：schema、组批、采样、打分、判定）；`kaze test` 子命令、`Side` 的真实现（`Ranks`：每 rank 一个
+  `Caller`，`Buf = Scratch`）和 kaze.toml 解析在
+  `crates/kaze-run/src/test.rs`（caller 契约在 `crates/kaze-run/src/lib.rs`，
+  和 `kaze run` 共用）；e2e_logits 的命令行与驱动循环在 `crates/kaze-run/src/e2e.rs`。
 - runtime 只加了不在服务路径上的原语：`run_range`（按 call 区间
   eager 执行）、`read_buffer_prefix` / `write_buffer` / `read_state_at` /
   `write_state_at`、`save_* / load_*`（设备侧暂存的 D2D
   存取）、`compare` / `changed` / `logits`（`compare.rs` + `compare.cu`
   的三个比较 kernel，操作数 `At::{Buffer, State, Scratch}`）、`time_range`
   （区间内逐 call event 计时）、`time_captured`（graph 中位数）、
-  `check_domain`。元素编解码在 `kern_manifest::values`
+  `check_domain`。元素编解码在 `kaze_manifest::values`
   （bf16/f16/f32/fp8e4m3/整数 ↔ f64，ulp 距离），kernel 里逐条复刻。

@@ -3,7 +3,7 @@
 Drives prefill and decode or speculative rounds solely through `Protocol` —
 zero model names or buffer names appear here.
 
-    python3 examples/python/run.py --config /path/to/kern.toml --prompt "The capital of France is"
+    python3 examples/python/run.py --config /path/to/kaze.toml --prompt "The capital of France is"
 """
 
 from __future__ import annotations
@@ -80,7 +80,7 @@ def resolve_target(args: argparse.Namespace) -> tuple[Path, Path, list[Path], Pa
 
 
 def main(argv: list[str] | None = None) -> None:
-    ap = argparse.ArgumentParser(description="Run a kern manifest in pure Python.")
+    ap = argparse.ArgumentParser(description="Run a kaze manifest in pure Python.")
     ap.add_argument("--config", type=Path)
     ap.add_argument("--target")
     ap.add_argument("--manifest", type=Path)

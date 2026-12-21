@@ -1,7 +1,7 @@
 # Manifest 格式（schema_version 8）与 Verifier
 
 > Qwen3-4B commands and measurements below are historical. The old fixtures
-> and capture scripts are available at [the last core revision](https://github.com/pegainfer-project/kern/tree/8b25c07).
+> and capture scripts are available at [the last core revision](https://github.com/kaze-project/kaze-core/tree/8b25c07).
 > Current dense Qwen3 development lives in [kern-qwen3](https://github.com/pegainfer-project/kern-qwen3);
 > the legacy DSpark path is not part of that repository.
 
@@ -27,7 +27,7 @@ cut                          cut      流水线的一段：id、第几段、共�
 
 `call` 调 `op`，`op` 由若干 `launch` 实现，`launch` 起 `module` 里的
 `entry`。"kernel"这个词在 manifest 里不出现——它留给 CUDA 意义上的
-`__global__`（`kernels/` 目录、`kern kernels` 子命令说的都是 cubin）。
+`__global__`（`kernels/` 目录、`kaze kernels` 子命令说的都是 cubin）。
 
 ## 顶层结构
 
@@ -41,13 +41,13 @@ cut                          cut      流水线的一段：id、第几段、共�
 ```
 
 - `schema_version`：wire format 版本，只认 7。`model`：标签，runtime
-  不赋予含义（kern-serve 用它做对外的模型名）。
+  不赋予含义（kaze-serve 用它做对外的模型名）。
 - `chat`（可选）：chat 前端读模型输出所需的事实，runtime 不读。
   `tool_parser` 是前端注册表里的 tool-call 解析器名（vLLM 的
   `--tool-call-parser` 名：`qwen3_coder`、`hermes`、`deepseek_v41`……），
   由写 manifest 的人定——模型用什么语法写 tool call 是模型知识，不能是
   `crates/` 里按名字的分支。verifier 第 10b 条只查形状（小写字母、数字、
-  下划线），名字对不对前端启动时说。kern-serve 的 `--tool-call-parser`
+  下划线），名字对不对前端启动时说。kaze-serve 的 `--tool-call-parser`
   显式给值时压过它；两边都没给才按模型目录名猜（#67）。
 - `vars`：caller 每次调用时提供的标量（如 `tokens`），声明 `max`，下界
   恒为 1；所有静态校验在界上进行，运行时拒绝越界值。**会改变内存尺寸或
@@ -100,7 +100,7 @@ cut                          cut      流水线的一段：id、第几段、共�
     / TRT-LLM / DeepEP intranode 都是这个形状）。
   - `{"rank": "ep"}`：call 或 launch 的标量实参来源，本 rank 在组里的
     下标，load 时烧成常量，只能接 `i32`/`i64` 参。
-- `cut`（可选，`kern cut` 写的）：`{"id": "6a23…", "stage": 1, "stages":
+- `cut`（可选，`kaze cut` 写的）：`{"id": "6a23…", "stage": 1, "stages":
   2}`——这份 manifest 是一份整 manifest 在某些 call 下标处切开后的第
   `stage` 段，同一刀切出的各段 `id` 相同（整 manifest 的 JSON 与切点的
   hash）。见「流水线切分」。
@@ -171,10 +171,10 @@ cut                          cut      流水线的一段：id、第几段、共�
     技巧：2^31 的维配溢出的 stride，越过 tile 行界的坐标读零、写丢），
     这种描述符没有上界、不查，核像拿裸指针一样被信任。核收裸描述符（CuTe DSL）就是 `bytes<128>` 里一个 at 0 的字段；
     核收 cute `TiledCopy`（CUTLASS）就是 `bytes<256>`：描述符在 0，动态
-    stride 的 int 在 128（[`k3-kernel-abi.md`](https://github.com/pegainfer-project/kern-k3-pp-prefill/blob/main/docs/k3-kernel-abi.md) K8）。DeepGEMM 这类 TMA kernel
+    stride 的 int 在 128（[`k3-kernel-abi.md`](https://github.com/kaze-project/kaze-k3-pp-prefill/blob/main/docs/k3-kernel-abi.md) K8）。DeepGEMM 这类 TMA kernel
     的 18 个描述符就这样从 manifest 里长出来，host 侧不再有 launch 代码。
     FlashInfer 的 MLA decode 核 28 个参数（5 个描述符 + 张量 struct +
-    FastDivmod）也是这么铺平的（[`k3-kernel-abi.md`](https://github.com/pegainfer-project/kern-k3-pp-prefill/blob/main/docs/k3-kernel-abi.md) K5）。所以一个"ABI 即接口"的单 launch op 只
+    FastDivmod）也是这么铺平的（[`k3-kernel-abi.md`](https://github.com/kaze-project/kaze-k3-pp-prefill/blob/main/docs/k3-kernel-abi.md) K5）。所以一个"ABI 即接口"的单 launch op 只
     需要 `module`、`entry`、`block`、`grid` 四个字段；两段式 argmax、
     vLLM attention（unified + reduce_segments）这类"一个逻辑算子 = 多次
     launch + 私有中间缓冲"整体折叠成一个 impl，不向调用方泄漏。
@@ -222,7 +222,7 @@ cut                          cut      流水线的一段：id、第几段、共�
 
 **ABI 常量属于 impl，不属于接口。** 挖矿来的 kernel 带着一堆
 stride/flag/eps 参数；它们对一个模型是常量。生成器的 `normalize` 后处理
-（`tools/kern_manifest.py`）把"每一次 call 都传同一个字面量"的接口标量
+（`tools/kaze_manifest.py`）把"每一次 call 都传同一个字面量"的接口标量
 折进 impl 的 launch 字面量，接口只剩会变的东西：qwen3.8 的 `attn` 从 28
 参降到 10 参（全是 buffer/state），`silu_mul` 只剩 `(out, in)`。这让接口
 真正是契约——换 impl 的人自带自己的常量，调用点一字不动。同一个后处理
@@ -262,9 +262,9 @@ impl 不必重写先验，kernel package 零改动。两种形式互斥：
 描述：verifier 只证明它对着自己的声明自洽（界的类型 vs dtype、
 `index_into` 可解析、min ≤ max），不证明任何 kernel 需要或维护它。**不填
 完全合法**——e2e 一模一样地跑；填了以后 runtime 在 `write_input` 时校验
-host 写入（O(n)，免费），`kern test` 据此为整数 buffer 合成合法随机值、
+host 写入（O(n)，免费），`kaze test` 据此为整数 buffer 合成合法随机值、
 并检查 kernel 产出的值落在声明域内（后置条件）。浮点 buffer 不写 = 任意
-有限值。整数 buffer 不写 = kern test 不检查它的产出。
+有限值。整数 buffer 不写 = kaze test 不检查它的产出。
 
 **可插拔**：换一个 op 的实现 = 只改它的 `impl` 块（可能在 `modules` 里
 多一行），接口、程序连线、其余 manifest 一字不动；verifier 静态把关新
@@ -278,14 +278,14 @@ impl 与接口的自洽（方向、dtype、scratch 数据流），runtime 加载
 一个目录可以同时放一个核的每一个版本（`gemm8-3f9a1c2d4e5b.cubin`、
 `gemm8-9b0c….cubin`，`tools/extract_kernels.sh` 就这么落地：module 名 +
 sha 前 12 位），上一个 commit 的 manifest 和这一个都能从同一个目录解析
-——`kern test` 的 A/B 正是靠这个。推论：**换编译器、换 flag、改一行源码
+——`kaze test` 的 A/B 正是靠这个。推论：**换编译器、换 flag、改一行源码
 = 换核**，哈希不同就是另一个工件，manifest 钉的是生成它时在场的那一次
-build，两个 build 数值上是否等价由 `kern test` 说了算，不由名字说了算。
+build，两个 build 数值上是否等价由 `kaze test` 说了算，不由名字说了算。
 
 **Registry ref**：`source` 写 `https://<host>/<path>`，或它的语法糖
 `hf:<org>/<repo>/<path>[@revision]`（revision 默认 `main`，展开成 Hugging
 Face 的 `resolve/` URL）时，runtime 加载时把它物化进内容寻址缓存
-（`$KERN_CACHE_DIR` 或 `~/.cache/kern` 下 `blobs/<sha256>`，命中免网
+（`$KAZE_CACHE_DIR` 或 `~/.cache/kaze` 下 `blobs/<sha256>`，命中免网
 络），下载后先验哈希再落盘，**传输通道零信任**：名字只是 URL，身份是
 哈希。modules 全是 registry ref 的 manifest 不需要 kernels 目录；预填的缓存
 目录就是完整的离线分发（`registry.md`）。工件可以是裸 cubin，也可以是 host 共享库（如 HF kernel hub 的
@@ -295,15 +295,15 @@ torch 扩展 .so）：runtime 剖开 ELF 取 `.nv_fatbin` 里的设备代码逐�
 `hf:kernels-community/activation`（PyTorch 生态在用的原装包），输出与
 挖矿基线逐字节一致。
 
-**Wire format 的 ground truth 是 `kern-manifest` 的 Rust 类型**（parser
+**Wire format 的 ground truth 是 `kaze-manifest` 的 Rust 类型**（parser
 即法律）；`schema/manifest-v7.schema.json` 是它生成的可发布投影
-（`cargo run -p kern-manifest --example gen_schema`，CI golden 检查防
+（`cargo run -p kaze-manifest --example gen_schema`，CI golden 检查防
 漂移），给生成器/agent 当形状契约用。
 
 Manifest 是**生成产物**（类比 `Cargo.lock`）：provider 手写的是生成器，
 不是 manifest。生成器把一切写长（每个 launch 带完整 ABI 和连线、每次
 call 带 kernel 要的全部标量、工件内联），最后过 `normalize`
-（`tools/kern_manifest.py`）得到最小的 wire form——像 linker 一样，不改变
+（`tools/kaze_manifest.py`）得到最小的 wire form——像 linker 一样，不改变
 运行的东西。最小完整样例 `examples/minimal.json`（六段、一个 op、一次 call，网站
 schema 页开头就是它，测试保证它永远过 verifier）；真实样例见
 `tools/gen_qwen3_decode.py` → `examples/qwen3-4b.json`
@@ -313,7 +313,7 @@ target+draft 权重同处一份 manifest，多一个 7 行的 `round` program，
 [spec-decode.md](spec-decode.md)）。
 
 **故意留下的重复**：64 层展开成 64×26 个 call（decode 742 个 call 里
-737 个是逐层模板）——加 `repeat` 就是加控制流，kern test 按 call 切、
+737 个是逐层模板）——加 `repeat` 就是加控制流，kaze test 按 call 切、
 verifier 按 call 查都靠展开；weight buffer 的 dtype/shape 与 checkpoint 的
 safetensors header 重复——没有权重文件也要能 verify，load 时再对账。冗余在 manifest 不在 schema，
 "源码"是生成器。
@@ -336,7 +336,7 @@ A call may name a `"lane": n` (default 0) and `"after": [l, …]` (default empty
   finished; when lane 0 has no call before it, that is the program's start. A fork is a side-lane call
   with `after: [0]`; a join is a call with `after: [side]`.
 - Every edge points backwards, so the list order is always a valid serial order of the program:
-  `kern test`'s per-call spans, `kern cut`, the harness and the profiler still run it serially in list
+  `kaze test`'s per-call spans, `kaze cut`, the harness and the profiler still run it serially in list
   order, and the verifier guarantees the serial and the concurrent runs give the same result.
 - Lane 0 is the program's own: the program starts and ends on it, and cross-rank work happens only on
   lane 0, so every SPMD rank meets its peers in the same order (lane 0's program order).
@@ -377,13 +377,13 @@ A call may name `"on": {"flag": f, "set": b}`: it runs only when the first i32 o
   (at least 1, at most the var's `max`) and evaluate without overflow.
 - Under a graph a branch is a CUDA IF node with an else body: a runtime kernel hands the node the flag
   and each arm is captured into its body, so a replay runs one arm and the host never waits. Launch by
-  launch the runtime reads the flag and issues the arm it names. `kern cut` refuses a program that
+  launch the runtime reads the flag and issues the arm it names. `kaze cut` refuses a program that
   branches.
 
 ## 权重：`bind`
 
 权重的 ground truth 是模型自己的 HF checkpoint（一堆 safetensors shard），
-kern 没有自己的权重格式。每个 `weight` buffer 声明 `bind`：一列 checkpoint
+kaze 没有自己的权重格式。每个 `weight` buffer 声明 `bind`：一列 checkpoint
 张量（或张量的一个矩形），按顺序首尾相接铺满这个 buffer：
 
 ```json
@@ -429,7 +429,7 @@ checkpoint 张量要先变换才能用（K3 的 mxfp4 专家按 GEMM 布局 shuf
 那份没人再读时，原样的张量声明成 `source`，变换写成 `derive` program：
 runtime 在 `load_weights` 里逐 call 跑它，每个 source 只在第一个读它的 call
 之前上传、最后一个读它的 call 之后让出——所有 source 共用一块暂存，同一
-call 上活着的 source 互不重叠（`kern-runtime/src/derive.rs` 的 `layout`）。
+call 上活着的 source 互不重叠（`kaze-runtime/src/derive.rs` 的 `layout`）。
 显存峰值是派生结果加上同时活着的最宽一组 source（K3 全量一层的 w13 ≈ 10
 GB），不是整份 checkpoint 两遍。跑完暂存释放、derive program 一起丢掉，
 不能再跑；同一个 runtime 不能第二次 `load_weights`。derive program 不碰
@@ -438,7 +438,7 @@ state / input / output / peer、不调 collective（它跑在这些都还没意�
 
 ## Serving 协议：`fill`、`batch`、`once`
 
-runtime 之上还有一层契约：一个 serving 循环（`kern run`、kern-serve 的
+runtime 之上还有一层契约：一个 serving 循环（`kaze run`、kaze-serve 的
 scheduler）怎么调这份 manifest——哪个 buffer 装 token、哪个装 slot、哪个
 program 接受几组几行、跑完从哪读 token。v3 把这层写在 caller 的代码里
 （按 `token_ids` / `prefill` 这些名字找），v4 把它搬进 manifest，三个声明，
@@ -473,7 +473,7 @@ program 接受几组几行、跑完从哪读 token。v3 把这层写在 caller �
   program，`groups` 以内的调用都走它：单序列和成批不是两个 program，随
   batch 换的核是同一个 op 里各带 `when` 区间的 launch（`{"var": "seqs",
   "max": 1}` 走 split-KV，`{"var": "seqs", "min": 2}` 走 2D）。没有
-  `batch` 的 program 不被循环驱动（kern test 按段切的材料、k3 的单层 MoE
+  `batch` 的 program 不被循环驱动（kaze test 按段切的材料、k3 的单层 MoE
   测试）。
 - **program 上的 `once`**：装载后跑一次、不再驱动（k3 的 `tp_init` 预填
   allreduce 的 poison 值）。与 `batch` 互斥。
@@ -494,7 +494,7 @@ program 接受几组几行、跑完从哪读 token。v3 把这层写在 caller �
 的 manifest 照样有序列轴，流水线首段之外的段根本不吃 token（v5 之前轴从
 `slot` / `seq_len` fill 所在的维反推，于是每个 forward 都"必须"有这两个
 角色——把 scheduler 的习惯写成了函数的类型）。manifest 里没有一个名字是
-caller 认得的。读这层的是 `kern_manifest::Protocol::check(&Manifest)`
+caller 认得的。读这层的是 `kaze_manifest::Protocol::check(&Manifest)`
 （纯函数，不碰 GPU，verify 之后的第二遍）：有 `batch` 就得有 rows 与
 groups 两根轴的 var、每个 fill 至多一个 buffer、形状与角色相符、
 `[seqs, r]` 的 `tokens` 的 r 是某个 `batch` 的 `rows`、`count` 只在有它时
@@ -506,8 +506,8 @@ groups 两根轴的 var、每个 fill 至多一个 buffer、形状与角色相�
 `vars(b, per, t, longest)` 是一次调用的 var 表（`longest` 落进 context
 var），每个
 `Filled` 带 dtype 与轴，每个 `Forward` 知道自己 emit 不 emit token、按哪
-个 `count` 取。`kern verify <manifest>` 打印这层事实；kern-run 与
-kern-serve 只拿 `Protocol` 驱动 runtime，不读 JSON（CI 用 grep 保证它们
+个 `count` 取。`kaze verify <manifest>` 打印这层事实；kaze-run 与
+kaze-serve 只拿 `Protocol` 驱动 runtime，不读 JSON（CI 用 grep 保证它们
 的代码里没有 fill / program / var / buffer 的名字面量）。
 
 `Protocol.shards` 是 state 上 `shard` 的投影：`positions`（按位置切 paged
@@ -521,10 +521,10 @@ members)`），握手用它核对 P 与 D 的字节。
 是"b 组 r 行、每组取 `count` 个"——同一段代码，`--rows` 选每组行数（缺省取 manifest 声明的最宽）。设计与取舍见
 [v4-design.md](v4-design.md)。
 
-## 流水线切分：`kern cut`
+## 流水线切分：`kaze cut`
 
-`kern cut <manifest> --at <call>[,<call>…] --out <dir>` 把一份单卡 manifest
-在 call 下标处切成 S 段（`kern_manifest::cut::cut` 是纯函数，不碰 GPU）。
+`kaze cut <manifest> --at <call>[,<call>…] --out <dir>` 把一份单卡 manifest
+在 call 下标处切成 S 段（`kaze_manifest::cut::cut` 是纯函数，不碰 GPU）。
 **一段就是一个函数**：从上一段来的值是它的 input，给下一段的值是它的
 output，manifest 里没有任何流水线专有的东西；怎么传、何时传是 serving
 外壳的事（serve.md「流水线」）。
@@ -540,7 +540,7 @@ output，manifest 里没有任何流水线专有的东西；怎么传、何时�
   要求必写、运行后可读回。到达的 buffer（input / inout）带 `export: true`，
   上游段映射它、往里拷。一段既不读也不写、只是路过的值被拒：一段只携带
   它用到的东西。
-- state 整个留或整个丢：一段只要碰到一个 state 的一块就分配整个。`kern cut`
+- state 整个留或整个丢：一段只要碰到一个 state 的一块就分配整个。`kaze cut`
   逐段打印每个 state 被本段碰到的区域数 / 整份碰到的区域数（区域 = 不同的
   call offset，按等大估字节），不满的就是给别段占着的内存（报告，不拒）。
   所以生成器把 KV 写成每层一个 state（qwen3-4b：`kv.0`…`kv.35`），各段只带
@@ -555,13 +555,13 @@ output，manifest 里没有任何流水线专有的东西；怎么传、何时�
   的 step program 出，或从自己吐 token 的 chunk program 出（K3）；两者都
   只在末段写 output。
 
-门禁：`crates/kern-manifest/tests/cut.rs` 用随机 manifest（400 个种子）
+门禁：`crates/kaze-manifest/tests/cut.rs` 用随机 manifest（400 个种子）
 + 符号解释器验证"能切的切点，各段依次跑 == 整份跑"，且确实有切点被拒；
-GPU 上 `crates/kern-run/examples/pp_chain.rs` 把各段在同一进程里串起来（下一段
+GPU 上 `crates/kaze-run/examples/pp_chain.rs` 把各段在同一进程里串起来（下一段
 到达的 buffer 映射进上一段、每个 call 后 `Runtime::push`），
 logits 与 token 与整份逐位同（serve.md「流水线」）。
 
-## Verifier（`kern-manifest`）
+## Verifier（`kaze-manifest`）
 
 `verify()` 收集全部错误一次报告（`VerifyErrors`）：
 
@@ -616,7 +616,7 @@ logits 与 token 与整份逐位同（serve.md「流水线」）。
     位置切、同一个组，且没有 `axis: ranks` 的 var、没有 `blocks` fill；
     heads 的段非空、每段行数与宽度非零、宽度被组大小整除、总字节 = 组大小
     × `bytes_per_seq`。每条都单独报出 state 名、期望值与实际值。
-14. lanes (`kern-manifest/src/lanes.rs`, happens-before by vector clocks): the lanes a manifest uses
+14. lanes (`kaze-manifest/src/lanes.rs`, happens-before by vector clocks): the lanes a manifest uses
     are numbered densely from 0 (the runtime makes exactly that many streams); the lanes in `after` are
     distinct, not the call's own, and have a call before this one (lane 0 excepted: the program's
     start); a side lane's first call names `after`; a program's last call is on lane 0 and after every
@@ -656,7 +656,7 @@ golden is regenerated in place.
 A call gains an optional `lane` / `after` (see Lanes) and the verifier a rule 14. The change only adds:
 a manifest without lanes reads as before and serializes no new fields, so `schema_version` stays and the
 golden is regenerated in place. An older runtime refuses a manifest with lanes for its unknown fields.
-`kern cut` keeps a cut program's lanes as they are, so a cut can only fall where every lane is joined (a
+`kaze cut` keeps a cut program's lanes as they are, so a cut can only fall where every lane is joined (a
 segment cut inside a fork fails rule 14); a sliced once / derive program runs on lane 0 in list order
 (the slice may have dropped the call that forked).
 
@@ -682,7 +682,7 @@ state 加可选的 `shard`（`by: position` / `by: heads` + `segments`，见「�
 结构」），verifier 加第 13 条，`Protocol` 加 `shards: Shards { positions:
 Option<Positions { group, members }>, heads: BTreeMap<state, Heads { group,
 members, segments }> }`：`positions` 有值就是"这个组跑复制 batch"的声明。
-`kern verify` 打印这两项。有 topology 的 manifest 本来就不能 `kern cut`，所以
+`kaze verify` 打印这两项。有 topology 的 manifest 本来就不能 `kaze cut`，所以
 切分永远不会碰到 shard。别的不变；examples 只改版本号（K3 4 层的五份由
 gen_k3.py 重出、解析后相等），golden 重生成。
 
@@ -701,7 +701,7 @@ serving 协议进 manifest：buffer 加 `fill`（闭集，见上），program �
 实参）。caller 侧不再认 `token_ids` / `prefill` / `decode_batch` /
 `seqs` / `tokens` 这些名字：`Verified`（verify 过的 manifest 的 newtype，
 `Runtime::load` 只收它）与 `Protocol`（fill / batch 派生的投影）取代了
-kern-run 的 `Contract`、kern-serve 的 `SpecPlan`、`first_token` /
+kaze-run 的 `Contract`、kaze-serve 的 `SpecPlan`、`first_token` /
 `prefill_emits` 嗅探和三处重复的 JSON 解析。投机解码从"host 轮流调
 draft / verify / precompute"变成一个 `round` program（dspark 也补了：
 splice、接受计数、line 表推进都在设备上），`--spec` → `--rows`。golden
@@ -718,7 +718,7 @@ const，也不是 shape 意义上的 dim）、`kernels`→`ops`、`steps`→`lau
 
 结构：`modules` 表取代逐 launch 的 `cubin+sha256`，且每个 kernel launch
 都必须钉 module（v2 允许只写符号、由 runtime 在全部已装载模块里猜——
-kern test 的 c10 假阴性就是它咬的）；`Program` 单字段包装拆掉；launch 的 `params`/`args` 有缺省；`extern:` 不写几何；ABI 常量折进
+kaze test 的 c10 假阴性就是它咬的）；`Program` 单字段包装拆掉；launch 的 `params`/`args` 有缺省；`extern:` 不写几何；ABI 常量折进
 impl。删掉从没被读过的字段：`states.*.align`、`symbols.*.min`、scratch
 实参的 `offset`、`u32` 标量。
 
@@ -734,4 +734,4 @@ impl。删掉从没被读过的字段：`states.*.align`、`symbols.*.min`、scr
 （`i64`、`f32`、表达式、容量、字节偏移），`schema_version` 除外。值只能是数值字面量，不支持别名和
 常量表达式；名字不能与 `vars` 重名。loader 在类型校验之前展开引用，所以目标字段的类型与范围照常
 检查；`buf` 这类纯字符串字段不受影响。序列化输出展开后的字面量。公开的 wire schema 由
-`kern_manifest::json_schema()` 从字面量 Rust 类型加这些引用分支生成。
+`kaze_manifest::json_schema()` 从字面量 Rust 类型加这些引用分支生成。

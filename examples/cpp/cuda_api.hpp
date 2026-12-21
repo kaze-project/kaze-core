@@ -11,7 +11,7 @@
 #include <string>
 #include <string_view>
 
-namespace kern::cuda {
+namespace kaze::cuda {
 
 using CUresult = int;
 using CUdevice = int;
@@ -223,4 +223,4 @@ private:
     }
 };
 
-}  // namespace kern::cuda
+}  // namespace kaze::cuda

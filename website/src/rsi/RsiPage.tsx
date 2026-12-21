@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { END, LIVE, PHASES, POINTS, RUNS, STAIR } from "./data";
 
-const REPO = "https://github.com/pegainfer-project/kern";
+const REPO = "https://github.com/kaze-project/kaze-core";
 const DOC = `${REPO}/blob/master/docs/vllm-rsi-example.md`;
 
 // ------------------------------------------------------------ progress
@@ -68,8 +68,8 @@ function Progress() {
 
 // ------------------------------------------------------------ the loop
 const STEPS = [
-  { k: "SERVE", v: "vLLM + kern takes 1 h of AgentX traffic; the plugin logs every step's shape" },
-  { k: "PRICE", v: "the shapes become a weighted kern bench workload; its cost is GPU seconds" },
+  { k: "SERVE", v: "vLLM + kaze takes 1 h of AgentX traffic; the plugin logs every step's shape" },
+  { k: "PRICE", v: "the shapes become a weighted kaze bench workload; its cost is GPU seconds" },
   { k: "SPLIT", v: "an orchestrator ranks ops by what leaving them out saves, and hands 3 agents one each" },
   { k: "OPTIMIZE", v: "2 h per agent, own GPU, own sub-bench, a 35 s correctness gate" },
   { k: "GATE", v: "logits vs main, every admitted batch size, −1% on the same GPU" },
@@ -93,8 +93,8 @@ function Loop() {
 // ------------------------------------------------------------ servers
 const SERVERS = [
   { l: "vLLM", req: 1310, tok: 291.6, itl: 30.0, cls: "ref" },
-  { l: "vLLM + kern · start", req: 1446, tok: 325.4, itl: 23.6, cls: "mid" },
-  { l: "vLLM + kern · after the loop", req: 1528, tok: 336.5, itl: 21.9, cls: "kern" },
+  { l: "vLLM + kaze · start", req: 1446, tok: 325.4, itl: 23.6, cls: "mid" },
+  { l: "vLLM + kaze · after the loop", req: 1528, tok: 336.5, itl: 21.9, cls: "kaze" },
 ];
 
 function Servers() {
@@ -151,8 +151,8 @@ export default function RsiPage() {
   return (
     <main className="q-page">
       <header className="site-header">
-        <a className="wordmark" href="/" aria-label="Kern home">
-          KERN<span className="wordmark-dot">■</span>
+        <a className="wordmark" href="/" aria-label="Kaze home">
+          KAZE<span className="wordmark-dot">■</span>
         </a>
         <nav aria-label="Primary navigation">
           <a href="#night">NIGHT</a>
@@ -165,7 +165,7 @@ export default function RsiPage() {
       </header>
 
       <section className="q-hero r-hero" id="top">
-        <p className="eyebrow">OPTIMIZATION LOOP · 2026-09-25 → 26 · VLLM + KERN · ONE NIGHT</p>
+        <p className="eyebrow">OPTIMIZATION LOOP · 2026-09-25 → 26 · VLLM + KAZE · ONE NIGHT</p>
         <div className="q-hero-grid">
           <div className="q-hero-main">
             <strong className="q-giant">+17%</strong>
@@ -196,7 +196,7 @@ export default function RsiPage() {
         <h2>THE TRAFFIC WRITES<br />THE BENCHMARK.</h2>
         <Loop />
         <p className="q-aside">
-          The benchmark is the served hour itself: step shapes counted by vLLM, each priced by kern's
+          The benchmark is the served hour itself: step shapes counted by vLLM, each priced by kaze's
           bench on the GPU. On a 5-minute check it accounted for 294 of the 308 GPU-busy seconds, and
           each bench step matched its later serving hour (ITL p50 −4.8% after a −3.1% bench win).
         </p>
@@ -232,9 +232,9 @@ export default function RsiPage() {
         </ul>
         <div className="q-links">
           <a href={DOC} target="_blank" rel="noreferrer">THE WRITE-UP ↗</a>
-          <a href={`${REPO}/blob/master/docs/vllm.md`} target="_blank" rel="noreferrer">VLLM + KERN ↗</a>
+          <a href={`${REPO}/blob/master/docs/vllm.md`} target="_blank" rel="noreferrer">VLLM + KAZE ↗</a>
           <a href="/qwen38/">QWEN3.8 BRING-UP</a>
-          <a href="/">← KERN</a>
+          <a href="/">← KAZE</a>
         </div>
       </section>
     </main>

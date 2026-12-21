@@ -1,8 +1,8 @@
-# Kern website
+# Kaze website
 
-Static product page for Kern: models ship as verified GPU programs.
+Static product page for Kaze: models ship as verified GPU programs.
 
-Production: <https://kern-baa.pages.dev>
+Production: <https://core.kaze-project.org>
 
 ## Local development
 
@@ -31,12 +31,12 @@ dependencies once with `npm --prefix ../docs ci`, then run the docs alone with
 
 ## Cloudflare Pages
 
-The existing Cloudflare Pages project is named `kern`. Publish the current
+The existing Cloudflare Pages project is named `kaze`. Publish the current
 production bundle with:
 
 ```sh
 npm run build
-wrangler pages deploy dist --project-name kern --branch master
+wrangler pages deploy dist --project-name kaze --branch master
 ```
 
 Pushes to `master` that change the website, public documentation, or schema
@@ -50,7 +50,7 @@ dashboard with these settings:
 
 | Setting | Value |
 | --- | --- |
-| Repository | `pegainfer-project/kern` |
+| Repository | `kaze-project/kaze-core` |
 | Production branch | `master` |
 | Root directory | repository root |
 | Build command | `npm --prefix docs ci && npm --prefix website ci && npm --prefix website run build` |
@@ -64,11 +64,11 @@ deployments.
 ## Content boundaries
 
 - Product structure, counts, and Qwen3-4B measurements are historical snapshots
-  from [the core fixtures before extraction](https://github.com/pegainfer-project/kern/tree/8b25c07).
+  from [the core fixtures before extraction](https://github.com/kaze-project/kaze-core/tree/8b25c07).
   Current dense Qwen3 development lives in [kern-qwen3](https://github.com/pegainfer-project/kern-qwen3).
 - Performance figures reproduce repository measurements and keep their test
   conditions visible.
 - The TileFoundry section describes conceptual alignment. There is no direct
-  TileFoundry-to-Kern exporter today.
-- The `<3K` source metric counts production Rust files in `kern-manifest` and
-  `kern-runtime`, including `kern run`; it excludes tests and tools.
+  TileFoundry-to-Kaze exporter today.
+- The `<3K` source metric counts production Rust files in `kaze-manifest` and
+  `kaze-runtime`, including `kaze run`; it excludes tests and tools.

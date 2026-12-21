@@ -9,7 +9,7 @@ import json
 import sys
 
 from kernels import index
-import kern_manifest
+import kaze_manifest
 import trtllm_fmha_abi as fmha
 
 HEADS = 96
@@ -27,14 +27,14 @@ def build(T, n):
             {"buf": "lens", "offset": 8}, {"buf": "lens", "offset": 16}, {"buf": "scratch"},
             {"buf": "scratch", "offset": fmha.PARTIAL_O_OFFSET}]
     m = {
-        "schema_version": kern_manifest.SCHEMA_VERSION,
+        "schema_version": kaze_manifest.SCHEMA_VERSION,
         "model": f"trtllm-fmha-probe/t{T}-n{n}",
         "vars": {"tokens": {"max": T}},
         "buffers": buffers,
         "ops": {"fmha": fmha.op(HEADS, T, n, index.variant(fmha.MODULE).module, "tokens")},
-        "programs": {"attn": kern_manifest.program([{"label": "attn", "op": "fmha", "args": args}])},
+        "programs": {"attn": kaze_manifest.program([{"label": "attn", "op": "fmha", "args": args}])},
     }
-    return kern_manifest.normalize(m)
+    return kaze_manifest.normalize(m)
 
 
 if __name__ == "__main__":

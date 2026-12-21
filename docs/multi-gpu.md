@@ -1,12 +1,12 @@
 # 多卡 runtime：TP / EP / 二者组合（设计 + 实测 + 待决）
 
 > Qwen3-4B commands and measurements below are historical. The old fixtures
-> and capture scripts are available at [the last core revision](https://github.com/pegainfer-project/kern/tree/8b25c07).
+> and capture scripts are available at [the last core revision](https://github.com/kaze-project/kaze-core/tree/8b25c07).
 > Current dense Qwen3 development lives in [kern-qwen3](https://github.com/pegainfer-project/kern-qwen3);
 > the legacy DSpark path is not part of that repository.
 
 
-状态：设计稿，2026-09-01；09-02 按 [`dcp-bench.md`](https://github.com/pegainfer-project/kern-k3-pp-prefill/blob/main/docs/dcp-bench.md) 的实测与拍板修订（见文末“已决”）。实测全部在 GB300 NVL72（pod4-gb300-3，driver
+状态：设计稿，2026-09-01；09-02 按 [`dcp-bench.md`](https://github.com/kaze-project/kaze-k3-pp-prefill/blob/main/docs/dcp-bench.md) 的实测与拍板修订（见文末“已决”）。实测全部在 GB300 NVL72（pod4-gb300-3，driver
 13030，CUDA 13.1）上做，bench 源码在
 本地存档 `bench-results/2026-09-01-graph-launch/`（不在仓库）（`bench.cu` 图提交、`fabric.cu`
 跨 tray P2P、`a2a.cu` dispatch 模拟、`hostmem.cu`/`hostnuma.cu`/
@@ -26,7 +26,7 @@
 4. **step 边界的 host 串行路径**（sync → 8 B 回读 → 4×H2D → launch ≈ 174 µs）
    对小模型是每步的 15–20%，对 K3 decode（一步 13–30 ms）不到 1%。它不是多卡的
    第一刀；多卡的实际税是 collective 本身（跨卡 barrier 3.8–4.8 µs 一个，EP36
-   dispatch+combine 外推每步 5–7 ms，DCP4 每步 5–8%，见 [`dcp-bench.md`](https://github.com/pegainfer-project/kern-k3-pp-prefill/blob/main/docs/dcp-bench.md)）。
+   dispatch+combine 外推每步 5–7 ms，DCP4 每步 5–8%，见 [`dcp-bench.md`](https://github.com/kaze-project/kaze-k3-pp-prefill/blob/main/docs/dcp-bench.md)）。
 5. **GPU 能自提交**（device graph tail-launch 在 CUDA 13 / GB300 上验证可
    跑），它省的是"host 不在环上"——这在多卡下的价值是**时钟**（launch count 由
    GPU 推进，见"修正"末段），不是 launch 开销。
@@ -35,7 +35,7 @@
 
 上文以 TP 起手是错的顺序。K3 这类 MLA + 线性注意力混合的 MoE 模型里 attention-TP
 一分不买（pegainfer 实测：kv_a@TP8 447 TF vs EP 2380；KCP4 比 TP4 快 2.7%；MLA
-decode 切头不切 latent 读），pegainfer 已把 TP 从设计里去掉。kern 的多卡顺序改为：
+decode 切头不切 latent 读），pegainfer 已把 TP 从设计里去掉。kaze 的多卡顺序改为：
 
 1. **EP 固定拓扑**（expert ownership / graph 永不因请求变形；dispatch/combine 是
    拿 peer 指针的 kernel）；
@@ -62,13 +62,13 @@ prefix-hit ingest、P/D 交接、跨卡 restore 全是同一个运算：**新 to
 的分支树，前缀对齐够用；checkpoint（KDA 状态快照 + latent 页列表 + 位置 + commit
 epoch）因此是 serve 层的一等抽象，不是优化。
 
-**kern 与 pegainfer 的分工。** CP lane 里模型无关的"基底"——fabric slab +
+**kaze 与 pegainfer 的分工。** CP lane 里模型无关的"基底"——fabric slab +
 doorbell（SM store 到远端、本地 wait；**GB300 stream memops 引擎拒绝 fabric
 导入的 VA**，`cuStreamWriteValue` 报 INVALID_VALUE，SM store / DtoD 正常）、launch
 count 当全局时钟、event 门控窗口、bucket 化 graph——就是本文的 `export`/`peer`/
 flag + caller 的 clock。模型专属的"内容"——FlashKDA doctored 调用、M+D 融合核、
 条带 FMHA、lse_merge、mega dispatch——全是 manifest 的 op；pegainfer 的 capsule
-substrate（vendored cubin + `cuFuncGetParamInfo` fail-closed ABI walk）与 kern 的
+substrate（vendored cubin + `cuFuncGetParamInfo` fail-closed ABI walk）与 kaze 的
 module 表是同一个东西。**第一个多卡 target 定为 K3 pruned@EP4 单 tray 的一个
 superstep**：program = 一个 superstep，段长是 per-rank var，stripe 掩码是
 `{"rank"}` 派生标量，kernel 全部来自现成 cubin；gang / whale / leveling 留在
@@ -143,7 +143,7 @@ barrier ≈ 3.8 µs**，这是 TP 的固有成本，与提交方式无关。
 
 `tools/kernels-src/peer_collective.cu`：one-shot allreduce 与 all-gather，flag 随
 数据走（每 16 B 槽 {d0, epoch, d1, epoch}，Lamport / NCCL LL 的形状），epoch 每
-CTA 一条 carry，奇偶双缓冲，超时报 err 不挂；无 barrier。`crates/kern-runtime/
+CTA 一条 carry，奇偶双缓冲，超时报 err 不挂；无 barrier。`crates/kaze-runtime/
 examples/peer_collective.rs` 逐元素验证 + captured burst 计时（grid 256）。
 **这个 LL allreduce 同日被下一节的 TensorRT-LLM 协议取代并删掉了**，文件里只剩
 all-gather；下表的 allreduce 列是它的历史数字，留作对照：
@@ -209,7 +209,7 @@ LM head 2.35 GB、lat_down / lat_up 1.35 GB。
 这是下一个该动的核，记进 roadmap。
 
 **M1（2026-09-03）把这项打掉了**：MLA decode 换成 FlashInfer 的 CuTe-DSL Blackwell 核（roadmap M1、
-[`k3-kernel-abi.md`](https://github.com/pegainfer-project/kern-k3-pp-prefill/blob/main/docs/k3-kernel-abi.md) K5），同一 12.9k oracle、同一 tray07：B=1 23.1 → 21.1 ms，B=8 mixed 35.6 → 25.7，
+[`k3-kernel-abi.md`](https://github.com/kaze-project/kaze-k3-pp-prefill/blob/main/docs/k3-kernel-abi.md) K5），同一 12.9k oracle、同一 tray07：B=1 23.1 → 21.1 ms，B=8 mixed 35.6 → 25.7，
 B=16 47.9 → 30.2；短 ctx B=16 29.2，长短差只剩 1 ms。一致性 114 / 111 / 112 of 128（之前 108 / 113 / 107）。
 剩下的 B=16 30 ms 里，collective ≈ 4.7 ms、复制的 MLA 投影 ≈ 1.35 ms，是 E5 的下一块。
 
@@ -221,7 +221,7 @@ B=16 47.9 → 30.2；短 ctx B=16 29.2，长短差只剩 1 ms。一致性 114 / 
 不由实现定，所以不写新协议，搬现成的。候选逐个对过（TRT-LLM `allreduce_fusion` /
 MNNVL、vLLM `custom_all_reduce`、FlashInfer `mixed_comm`、NCCL device API、DeepGEMM
 无 allreduce）：**TRT-LLM `allreduce_fusion`**（Apache-2.0，FlashInfer 也 vendor 了同一份）
-最合适——`void** workspace` 就是三个"每 rank 一个指针"的表，和 kern 的 `peer` 数组一一
+最合适——`void** workspace` 就是三个"每 rank 一个指针"的表，和 kaze 的 `peer` 数组一一
 对应；≤128 token 走 Lamport one-shot，poison（-0.0）当空槽标记所以 flag 不占字节；以上
 走 two-shot；f32 原生。NCCL device API 白拿 multimem 指针和 barrier，但 `ncclDevComm`
 要 host 侧 `ncclComm` 建，等于 runtime 背上 NCCL bootstrap，不要。
@@ -243,7 +243,7 @@ Lamport 三级缓冲要预填 -0.0，manifest 多一个 `tp_init` program，`k3_
 
 one-shot 从 16 行起快 1.6–1.7×，就是省掉的 flag 字节。two-shot 的地板是它的两个
 barrier：隔离测（不搬数据）17.3 µs，即 **8.5 µs 一个**，对 poison 交换的 3.8 µs；TRT
-原版每 block 写全部 256 行 flag（防 grid 变化的 ABA），kern 的 grid 是 manifest 常量，
+原版每 block 写全部 256 行 flag（防 grid 变化的 ABA），kaze 的 grid 是 manifest 常量，
 改成只写自己那行省了 5 µs。交叉点在 ~200 行（`ONESHOT_MAX_ROWS` 192），不是 TRT 的 128。
 
 93 层 EP4×TP4 像对像 A/B（tray07，同一 binary、同一 40 步 fixture、`--graph`，旧 manifest
@@ -283,9 +283,9 @@ prefill-only 形态的两个 collective 走它（下节）；decode 组 batch（
 `tp_err` / 自旋超时在 NCCL 路径上没有对应（NCCL 默认挂死），先不管（用户定）。
 
 runtime 在 `join_nccl` 钉两个 NCCL 变量（调用者设了就不动）：`NCCL_RUNTIME_CONNECT=0`——默认的
-懒连接会落在图捕获里，`cudaDeviceEnablePeerAccess` 在捕获中被拒（`kern bench` 第一次就撞上）；
-`NCCL_PROTO=LL,LL128`（2026-10-09 前只钉 LL128，小消息因此贵了一截，见下节）——**Simple 协议在 kern 的进程里给出错的 sum / gather**（93 层 0/2、logits
-退化），二分表在 demo 的 `results/kern/93l/README.md`：与 NVLS、算法、进程内 direct 指针、分配方式
+懒连接会落在图捕获里，`cudaDeviceEnablePeerAccess` 在捕获中被拒（`kaze bench` 第一次就撞上）；
+`NCCL_PROTO=LL,LL128`（2026-10-09 前只钉 LL128，小消息因此贵了一截，见下节）——**Simple 协议在 kaze 的进程里给出错的 sum / gather**（93 层 0/2、logits
+退化），二分表在 demo 的 `results/kaze/93l/README.md`：与 NVLS、算法、进程内 direct 指针、分配方式
 （stream-ordered pool 换 `cuMemAlloc`）、库版本（2.31.2 / 2.30.7）都无关，LL / LL128 全对，而
 NCCL 自带的 `all_reduce_perf -g 4`（同样单进程四卡）在 1 MB–2 GB 与本块的精确尺寸上 Simple 全
 对（512 MB：Simple 419 GB/s，LL128 331）。根因未找到，记在 roadmap；不许 Simple 的代价约每
@@ -294,7 +294,7 @@ NCCL 自带的 `all_reduce_perf -g 4`（同样单进程四卡）在 1 MB–2 GB 
 ### 跨 tray 的 all-to-all 与小消息 allreduce（2026-10-09，tray08 + tray09）
 
 `extern:nccl_alltoall_{bf16,f32}`：一个 NCCL group 里每个 peer 一对 send / recv（含自己），
-`[send, recv, count_per_peer, {"rank": g}]`。门禁是 `crates/kern-runtime/examples/cross_collective.rs`：
+`[send, recv, count_per_peer, {"rank": g}]`。门禁是 `crates/kaze-runtime/examples/cross_collective.rs`：
 8 进程（一卡一个，tray08 4 + tray09 4，NCCL 走 `P2P/MNNVL`），每 rank 0.3–8 MiB，每个尺寸、每种类型
 eager 100 次加图回放 100 次，每次换一份图样、逐字节比对，全对；先捕图后 eager 的顺序（`--capture-first`）
 也对。延迟（捕获 burst，每次调用）：
@@ -341,7 +341,7 @@ eager 100 次加图回放 100 次，每次换一份图样、逐字节比对，�
 
 - `Runtime` = 一个 CUDA context、一个 stream、一份 manifest、一套
   buffer/state、一组图。**没有 rank 的概念以外的任何多卡知识。**
-- kern-serve 一卡一进程、一进程一个 runtime（2026-10-09 起，serve.md「每卡一个进程」）；
+- kaze-serve 一卡一进程、一进程一个 runtime（2026-10-09 起，serve.md「每卡一个进程」）；
   harness（`k3_golden`）仍是一个线程顺序 launch 一台机器上的全部 runtime。
 - 跨 rank 的一切同步都发生在 kernel 里（release/acquire flag、原子计数
   器），host 不参与 step 内的任何同步。
@@ -442,7 +442,7 @@ verifier 因此只需检查 device-launch 的图约束（全 kernel/memcpy/memse
   scheduler；只在 dispatch/combine 对齐。**每步所有 rank 必须到场**：没
   请求的 rank 跑 `tokens=1` 的 pad 步（var 下界是 1）。
 - dispatch 缓冲按最坏情况分配（`max_tokens_per_rank × experts_per_rank`，
-  DeepEP low-latency 模式的做法），正好是 kern"按 var max 分配、grid 按上
+  DeepEP low-latency 模式的做法），正好是 kaze"按 var max 分配、grid 按上
   界"的既有模型；实际 count 在 kernel 内走。
 - 72 卡以内 dispatch/combine 就是 peer 指针 + flag 的 kernel，不需要
   NVSHMEM/RDMA；跨 NVL72 域才换 transport（symmetric 分配域 + IBGDA
@@ -480,7 +480,7 @@ manifest、同一条 launch 列表，区别只在 rank 索引到的数据——�
 地板 ~30 → ~18 ms，步 52 → ~40 ms，或固定步时下 B 16 → 24。
 
 代价：一个 session 的 KDA state 分在四张卡上，checkpoint / park / wake / fork 变成
-组级对象（四卡各存各的那份；kern-serve 的 head 用一个 `Row` 拿着四卡各自的 `Lease`），
+组级对象（四卡各存各的那份；kaze-serve 的 head 用一个 `Row` 拿着四卡各自的 `Lease`），
 是自然的推广。collective 不进 `crates/`：和 E1 的 dispatch 一样，是读 peer 数组的
 kernel。
 
@@ -506,15 +506,15 @@ all-gather（sequence parallel），让 attention 之外的一切只算自己那
   要往自己的 latent cache 里 append），gate 段只算自己的头（`k3_mla_prep` 用
   `-DINNER -DMLA_FUSED` 变体、走通用路径）。kv_b 展开也只是自己的头：`kv_exp` 是
   `[ctx, 24·320]`，比按行切的形态少 4 倍。
-- **其余按行**：rank q 持有 chunk 行 `[q·ceil(T/R), (q+1)·ceil(T/R))`（`kern_k3_rank_rows`
+- **其余按行**：rank q 持有 chunk 行 `[q·ceil(T/R), (q+1)·ceil(T/R))`（`kaze_k3_rank_rows`
   拷自己那块 token id；末卡不足的行重复末行，所以每张卡算的行都是真行），残差流、
   attnres 快照、norm、router / lat_down / MegaMoE / lat_norm / lat_up、shared expert、
   dense FFN 全在自己的块上、权重整份（shared expert 从按列切改成整份，每卡多 18 GB）。
 - **每层两次 collective**：层首 `nccl_allgather_bf16(normed)` 把各卡的 normed 块按 rank
   序拼成全 chunk（末块多出的行在 T 之后，没人读）；o_proj 每卡算全部行、自己那些头的
   K 切片，`nccl_reducescatter_bf16` 求和后每卡只收自己那块。bf16 landing 与 f32 形态
-  等价：`kern_k3_land_add_attnres_rms` 本来就先把 f32 partial 圆到 bf16 再加
-  （`-DLAND_BF16` 变体直接读 bf16）。`attn_part` 在 T 之后的行由 `kern_k3_zero_rows`
+  等价：`kaze_k3_land_add_attnres_rms` 本来就先把 f32 partial 圆到 bf16 再加
+  （`-DLAND_BF16` 变体直接读 bf16）。`attn_part` 在 T 之后的行由 `kaze_k3_zero_rows`
   每 chunk 清一次，reduce-scatter 求和的是零。head：末卡的 final-normed 块
   all-gather 一次，每卡取末行算 lm_head + argmax，driver 协议不变。
 
@@ -530,7 +530,7 @@ reduce-scatter 52 + all-gather 36（11%）、bf16-out GEMM 41、FMHA 30（3.8%�
 ### prefill → decode：把页与 slot 推进另一个进程的 state（2026-10-09）
 
 prefill 一个 prompt 之后，流水线的每一级把自己那些层的 KV 页和 per-seq slot 拷进 decode
-rank 的 state（`crates/kern-runtime/src/push.rs`）。每个 pooled state 是一块装载时定死大小的
+rank 的 state（`crates/kaze-runtime/src/push.rs`）。每个 pooled state 是一块装载时定死大小的
 `alloc_vmm`（2026-10-27 起；之前是所有 pooled state 共用、remap 线程在页与 slot 之间搬的物理块，
 导出的是块而不是 state，镜像要跟着 `Placement` 的 epoch 重新 place），所以导出的就是 state：
 
@@ -541,7 +541,7 @@ rank 的 state（`crates/kern-runtime/src/push.rs`）。每个 pooled state 是�
   第 j 个 slot 的偏移与目标完全相同，连接期间不会变。
 - 契约：push 只写目标**持有**的对象（它租下的页和 slot）。目标的 lease 在自己的 stream 上清零 slot，
   所以目标在 stream 过了 lease 之后才把 ids 发出去。别的写法（没租的）是未定义：写进别的对象。
-- `push_pages(state, &[(src, dst)], &mirror)`：连续的对用 `kern_pool::runs`（与 host 层同一个
+- `push_pages(state, &[(src, dst)], &mirror)`：连续的对用 `kaze_pool::runs`（与 host 层同一个
   函数）折成一次 memcpy；`push_slot(state, src, dst, &mirror)` 整 slot 一次 memcpy；
   `push_slot_part(state, src, dst, &split, k, &mirror)`：目标按头把 state 切给 tp 组 `of` 个成员
   时只推成员 k 那份。manifest 只声明 slot 字节和 line 表的 stride，不声明 line 里面长什么样，
@@ -551,8 +551,8 @@ rank 的 state（`crates/kern-runtime/src/push.rs`）。每个 pooled state 是�
   `width/of` 宽。每段每行一次 2D 拷贝覆盖全部 line（K3：10 次，源 pitch 整 line、目标 pitch 成员
   line）。`Split::ranges` 是按字节的定义，`tests/push.rs` 穷举 1–4 成员、1–3 段、1–3 line：各成员的
   源恰好铺满 slot，每个成员的目标恰好铺满它的 slot。
-- `push_rows(state, &deal, &mirror)`：目标组按位置分片（`by: position`，`kern_pool::Interleave`）时
-  推的是行不是页：成员 m 拿序列的第 m, m+w, … 行，排进自己的页。`kern_pool::deal` 把它折成
+- `push_rows(state, &deal, &mirror)`：目标组按位置分片（`by: position`，`kaze_pool::Interleave`）时
+  推的是行不是页：成员 m 拿序列的第 m, m+w, … 行，排进自己的页。`kaze_pool::deal` 把它折成
   `RowRun`，runtime 用自带的 gather 核一次 launch 推完一个成员的一个 state（与 hold / flag 一样
   是内嵌 PTX）：219k token、8 成员时一段约 8 万个 8 行的 run，逐 run 调拷贝光 host 就要 0.2–0.4 s。
   run 按 `Rows::PIECE`（64 KiB）切块、一块一个 block（`Rows::dealt`，host 测试对逐行定义），页相邻
@@ -566,12 +566,12 @@ rank 的 state（`crates/kern-runtime/src/push.rs`）。每个 pooled state 是�
   发射 0.71 ms），20 次中位数；同 tray 与跨 tray 数字一样。
 - 都在 pusher 的 compute stream 上，之后取的 `Mark` 说什么时候落地。
 
-门禁 `crates/kern-runtime/examples/push_states.rs`（toy-stateful：64 KiB 页、1 MiB slot、64 MiB 块；
+门禁 `crates/kaze-runtime/examples/push_states.rs`（toy-stateful：64 KiB 页、1 MiB slot、64 MiB 块；
 tray03 GPU 2，2026-10-09）：同进程三个 runtime——A 推 6 对页（`(3,5,8..12) → (1..7)`，折成 3 次拷贝，
 连续 4 页一次）、整 slot 进 B，4 个成员各自那份进 C（每份 256 KiB、5 次 2D 拷贝 × 2 line）；B 读回
 393216 + 1048576 字节、C 读回 4 × 262144 字节逐字节相同，B 没推的页仍是零；然后 B 租 64 个 slot
 直到一个页块搬进 slot arena（59 次 remap），A 重新 place 后推进这个新 slot，B 再推回 A、A 读回
-1048576 字节相同。fabric 与 `KERN_NO_FABRIC=1` 两条路都过。`--cross` 把目标放进第二个进程（线格式
+1048576 字节相同。fabric 与 `KAZE_NO_FABRIC=1` 两条路都过。`--cross` 把目标放进第二个进程（线格式
 走文件）：map + place 0.4 ms，262144 + 1048576 字节相同。目标在另一张卡 / 另一个 tray 由上面
 `--rows` 的门禁走过（块镜像跨卡、跨 tray）。
 
@@ -585,16 +585,16 @@ rank 死 → 组内所有图在 flag 上永久 spin。**所有跨 rank 等待都
 写进一个 `carry` buffer 后正常返回，图跑完，host 读到错误码就拆组重建；自转的图在
 超时后不再 tail-launch。外部看门狗杀进程只作兜底。
 
-### 硬约束（[`dcp-bench.md`](https://github.com/pegainfer-project/kern-k3-pp-prefill/blob/main/docs/dcp-bench.md) B3p / B2）
+### 硬约束（[`dcp-bench.md`](https://github.com/kaze-project/kaze-k3-pp-prefill/blob/main/docs/dcp-bench.md) B3p / B2）
 
 - **peer/fabric 映射的显存禁止 multicast TMA**（09-02 tray18 隔离实验，
-  [`moe-comm-survey.md`](https://github.com/pegainfer-project/kern-k3-pp-prefill/blob/main/docs/moe-comm-survey.md) §5）：cluster `.multicast::cluster` 的 tensor TMA 第一次发出就把
+  [`moe-comm-survey.md`](https://github.com/kaze-project/kaze-k3-pp-prefill/blob/main/docs/moe-comm-survey.md) §5）：cluster `.multicast::cluster` 的 tensor TMA 第一次发出就把
   **发起方**的卡打进 "GPU requires reset"（被访问方无事）；cuBLAS/cuBLASLt/CUTLASS 的
   sm100 GEMM 都用它，昨天 tray13 的事故即此。其余全部可用且跨 tray bit-exact、
   690–750 GB/s：普通 ld/st、1-D `cp.async.bulk` 拉/推、`cp.reduce.async.bulk`、sys 原子、
   **非 multicast 的 tensor-map TMA**（1024 CTA 满并发也没事）。verifier 规则：拿到
   `peer` 派生指针的 module，SASS 里 UTMALDG/UTMASTG 带 `.MULTICAST` 即拒绝装载；
-  extern op（cublasLt）永远不能接 peer buffer。kern test 记录这条检查。
+  extern op（cublasLt）永远不能接 peer buffer。kaze test 记录这条检查。
 - **跨卡数据永远是 ship q / 回 partial，不读远端 KV**：远端流式读比本地慢 8×。
   远端读只用于迁移/staging。
 - **DCP 宽度 w 是 per-span 的调度决策，不是 manifest 常量**：decode 上 DCP 是纯税
@@ -602,7 +602,7 @@ rank 死 → 组内所有图在 flag 上永久 spin。**所有跨 rank 等待都
   1.7–2.5×）。与"段长是 per-rank var、stripe 掩码是派生标量"一致：同一张图，w 由
   每步的 var 决定。
 
-### kern test / 确定性
+### kaze test / 确定性
 
 - rank-local：每 rank 对自己的 cut 做，peer buffer 的内容作为输入录下来
   （allreduce 的输入是本 rank 的 `ar_in` + 各 peer 的 `ar_in`），cut 边界
@@ -616,10 +616,10 @@ rank 死 → 组内所有图在 flag 上永久 spin。**所有跨 rank 等待都
   现在只有 barrier（4.8 µs）和裸拷贝（710 GB/s）两个端点。
 - [x] **EP dispatch 模拟（`a2a.cu`）**：8 rank 跨 tray（tray14+17）一步 8.6 µs（0 B）
   … 22 µs（256 KB/peer）… 204 µs（4 MB/peer，egress 144 GB/s）。外推 EP36 每步
-  dispatch+combine ≈ 5–7 ms，见 [`dcp-bench.md`](https://github.com/pegainfer-project/kern-k3-pp-prefill/blob/main/docs/dcp-bench.md) B4；W=36 真跑待做。
+  dispatch+combine ≈ 5–7 ms，见 [`dcp-bench.md`](https://github.com/kaze-project/kaze-k3-pp-prefill/blob/main/docs/dcp-bench.md) B4；W=36 真跑待做。
 - [ ] **verifier 的 SASS 扫描**（peer 参数的 module 禁 multicast TMA）：`.MULTICAST` 的
   拼写要在 sm_103 上实际 cuobjdump 核对，见"硬约束"。
-- [x] 跨 tray fabric VA 上的 1-D `cp.async.bulk`：通过（09-02，[`moe-comm-survey.md`](https://github.com/pegainfer-project/kern-k3-pp-prefill/blob/main/docs/moe-comm-survey.md) §5）。
+- [x] 跨 tray fabric VA 上的 1-D `cp.async.bulk`：通过（09-02，[`moe-comm-survey.md`](https://github.com/kaze-project/kaze-k3-pp-prefill/blob/main/docs/moe-comm-survey.md) §5）。
 - [ ] **多 writer 打一张卡的 ingress 聚合**（P/D push 8→1 的上限；估
   ~900 GB/s）。
 - [ ] W=36 真实 EP fan-out（9 tray `a2a`），替换 B4 的外推。
@@ -642,15 +642,15 @@ rank 死 → 组内所有图在 flag 上永久 spin。**所有跨 rank 等待都
 7. **不为跨 NVL72 域留接口。**
 
 8. **MoE 通信 = DeepGEMM MegaMoE**（pegainfer 的 AOT fork，一层一个 launch），源码级
-   对比见 [`moe-comm-survey.md`](https://github.com/pegainfer-project/kern-k3-pp-prefill/blob/main/docs/moe-comm-survey.md)。TRT one-sided 作为 fallback 的事以后再说；不自写，NCCL
+   对比见 [`moe-comm-survey.md`](https://github.com/kaze-project/kaze-k3-pp-prefill/blob/main/docs/moe-comm-survey.md)。TRT one-sided 作为 fallback 的事以后再说；不自写，NCCL
    不作为 extern 保留。
 10. **decode 分片形态 = tp 组一个 batch，dense / KDA 权重按头 TP4，MLA KV 按行归各卡，
    expert EP32**（2026-09-03，见"最终形态"）。attention-TP 不做；P 池不做。
 9. **K3 decode 核来源 = pegainfer 认证核集，不从 vLLM 挖。** vLLM 的 K3 路径
    （fused_kda_decode / flashinfer-trtllm MLA / DeepGEMM / torch.compile）拆不出可
-   AOT 的核；kern 的 93 层 EP4 program（E2）逐行对照 pegainfer `k3_step`，正确性以
+   AOT 的核；kaze 的 93 层 EP4 program（E2）逐行对照 pegainfer `k3_step`，正确性以
    pegainfer fixture + 三方 teacher-forced oracle 定案（见 roadmap E2 行）。导出的权重
-   放 tray 本地数据盘（`/data/<user>/kern-k3/`），不进 Ceph。
+   放 tray 本地数据盘（`/data/<user>/kaze-k3/`），不进 Ceph。
 
 ## 待决
 

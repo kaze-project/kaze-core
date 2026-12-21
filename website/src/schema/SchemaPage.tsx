@@ -295,7 +295,7 @@ function WireDiagram() {
           className="wire-diagram"
           viewBox="0 0 1060 610"
           role="img"
-          aria-label="Structure of a kern manifest: one file containing vars, states, buffers, modules, ops and programs; a program is a call list plus the batch shape a serving loop drives it at; calls bind to op interfaces; implementations launch entries of modules pinned by sha256, local or from a registry."
+          aria-label="Structure of a kaze manifest: one file containing vars, states, buffers, modules, ops and programs; a program is a call list plus the batch shape a serving loop drives it at; calls bind to op interfaces; implementations launch entries of modules pinned by sha256, local or from a registry."
         >
           {/* manifest file */}
           <path className="box" d={sketch(42, 92, 230, 330)} />
@@ -542,7 +542,7 @@ function Protocol() {
 
 const RAW_URL = "/schema/manifest-v7.schema.json";
 const TYPES_URL =
-  "https://github.com/pegainfer-project/kern/blob/master/crates/kern-manifest/src/types.rs";
+  "https://github.com/kaze-project/kaze-core/blob/main/crates/kaze-manifest/src/types.rs";
 
 export default function SchemaPage() {
   const typeCount = Object.keys(defs).length + 1; // + root
@@ -551,14 +551,14 @@ export default function SchemaPage() {
   return (
     <div className="schema-page" id="top">
       <header className="site-header">
-        <a className="wordmark" href="/" aria-label="Kern home">
-          KERN<span className="wordmark-dot">■</span>
+        <a className="wordmark" href="/" aria-label="Kaze home">
+          KAZE<span className="wordmark-dot">■</span>
         </a>
         <nav aria-label="Primary navigation">
           <a href={RAW_URL}>RAW JSON ↓</a>
           <a
             className="github-link"
-            href="https://github.com/pegainfer-project/kern"
+            href="https://github.com/kaze-project/kaze-core"
             target="_blank"
             rel="noreferrer"
           >
@@ -673,10 +673,10 @@ export default function SchemaPage() {
 
         <footer className="schema-footer">
           <pre className="curl-block">
-            <code>curl -s https://kern-baa.pages.dev{RAW_URL}</code>
+            <code>curl -s https://core.kaze-project.org{RAW_URL}</code>
           </pre>
           <p>
-            ground truth: <code>crates/kern-manifest</code> · schema golden-checked in
+            ground truth: <code>crates/kaze-manifest</code> · schema golden-checked in
             CI · validate any manifest against it before shipping
           </p>
         </footer>

@@ -3,7 +3,7 @@
 set -euo pipefail
 [[ $# -eq 2 ]] || { echo "usage: $0 BACKEND CHECKPOINT" >&2; exit 2; }
 backend="$1"
-repo="${KERN_REPO:-$HOME/kern}"
+repo="${KAZE_REPO:-$HOME/kaze}"
 export PATH="$repo/.venv/bin:${CUDA_HOME:-/usr/local/cuda}/bin:$PATH"
 export CUDA_INJECTION64_PATH="$repo/tools/kernel-capture/libkernelcapture.so"
 export KERNEL_CAPTURE_DIR="$repo/dumped-kernels/abi-$backend"

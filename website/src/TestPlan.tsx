@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import "./verify-plan.css";
 
-// One `kern test` run as one figure: the stretch of a 646-call decode program
+// One `kaze test` run as one figure: the stretch of a 646-call decode program
 // around the call the candidate changed, the report's sections in order, and
 // the report itself. Every line is that run's own output; the beat only moves
 // the eye from section to section.
@@ -119,7 +119,7 @@ const state = (beat: Beat, mine: Phase[]) => (beat === "verdict" ? "" : mine.inc
 function Plan({ beat }: { beat: Beat }) {
   const mid = X.span + SPAN.w / 2;
   return (
-    <svg className="vp-svg tp-svg" viewBox="0 0 1200 344" role="img" aria-label="The decode program around call 16, left to right: the reference and the candidate differ in one argument of that call. kern test finds the call, replays the candidate on the reference's inputs, and compares the logits at the end.">
+    <svg className="vp-svg tp-svg" viewBox="0 0 1200 344" role="img" aria-label="The decode program around call 16, left to right: the reference and the candidate differ in one argument of that call. kaze test finds the call, replays the candidate on the reference's inputs, and compares the logits at the end.">
       <defs>
         <marker id="tp-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
           <path d="M0 0 L8 4 L0 8 z" className="vp-arrowhead" />
@@ -304,7 +304,7 @@ export default function TestPlan() {
       </div>
 
       <div className="tp-report-bar">
-        <span>$ kern test · 9 of the report's 28 lines</span>
+        <span>$ kaze test · 9 of the report's 28 lines</span>
         <button type="button" onClick={() => setPlaying((p) => !p)}>
           {playing ? "❚❚ pause" : "▶ play"}
         </button>

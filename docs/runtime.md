@@ -1,7 +1,7 @@
-# Runtime：`kern-runtime` + `kern run`
+# Runtime：`kaze-runtime` + `kaze run`
 
 > Qwen3-4B commands and measurements below are historical. The old fixtures
-> and capture scripts are available at [the last core revision](https://github.com/pegainfer-project/kern/tree/8b25c07).
+> and capture scripts are available at [the last core revision](https://github.com/kaze-project/kaze-core/tree/8b25c07).
 > Current dense Qwen3 development lives in [kern-qwen3](https://github.com/pegainfer-project/kern-qwen3);
 > the legacy DSpark path is not part of that repository.
 
@@ -11,15 +11,15 @@
 - **只做 `decode` 一个 program**：prefill 视为特殊的 decode——prompt 逐 token
   过 decode 路径（tokens=1）。慢但正确，先让端到端闭环；真 prefill program
   之后加。
-- **bs=1**，不考虑 batching。（已扩展：`kern-serve` 的 continuous batching 见 [serve.md](serve.md)——decode 多序列，prefill 仍 bs=1。）
+- **bs=1**，不考虑 batching。（已扩展：`kaze-serve` 的 continuous batching 见 [serve.md](serve.md)——decode 多序列，prefill 仍 bs=1。）
 - GEMM 走 runtime 特判（cublasLt extern op）；attention 与 reshape_and_cache
   收编 vLLM TRITON_ATTN backend 的 Triton 核；norm/rope/silu 收编 vLLM CUDA
   cubin。自己写的核只有两个（`tools/kernels-src/`）：embedding（trivial
   gather）和 argmax（greedy 采样）。
 
-## 执行器（`crates/kern-runtime`）
+## 执行器（`crates/kaze-runtime`）
 
-`kern-runtime` 是模型无关的执行器（依赖只有 crates.io：cudarc/half/
+`kaze-runtime` 是模型无关的执行器（依赖只有 crates.io：cudarc/half/
 safetensors/thiserror，可开源）：verify manifest → `kernels/` 下每个
 cubin 算 sha256，**只装载 manifest `modules` 表点名的哈希**（其余文件不碰；
 `tools/extract_kernels.sh` 按这些哈希从 dump / 手写核 build 里凑齐，落地名
@@ -39,21 +39,21 @@ call 表：接口实参解析一次，逐 launch 按 `args` 连线转发/接 scr
 **state 内存（K1b，2026-10-27 起静态）**：定长 state 按声明分配；分页 state（`bytes_per_token`）与
 per-seq state（`bytes_per_seq`）各是一块 `alloc_vmm`（设备支持就带 fabric handle，另一个进程可以镜像
 整个池、往持有的页和 slot 里推，见 multi-gpu.md「prefill → decode」），大小在装载时定死：
-`kern-pool` 的 `Pool::new(m, pages, slots)` 只记页与 slot 的空闲表，不知道字节。租不到时两种拒绝：
+`kaze-pool` 的 `Pool::new(m, pages, slots)` 只记页与 slot 的空闲表，不知道字节。租不到时两种拒绝：
 `Busy`（空池放得下、现在被持有的对象挡路，淘汰点什么再问）、`ExceedsPool`（怎么摆都放不下）。
 `seqs.max` 只限一步 batch 的行数；`index_into` per-seq state 的域上界是运行时的 slot 数（`Provision`）。
 预算：调用方以 `Capacity { tokens, slots }` 报自己的数——`slots` 是它要同时持有 state 的序列数，
-runtime 再加 slot 0（kern-serve：每 rank `(max_seqs + 1) × t`，pad 也算一条；slot 是在跑的请求的资源，
+runtime 再加 slot 0（kaze-serve：每 rank `(max_seqs + 1) × t`，pad 也算一条；slot 是在跑的请求的资源，
 请求结束后留给下一轮命中的 checkpoint 只在没有请求要 slot 时占着；`lib.rs` 的 `slots_for`），**不是 manifest 的 `seqs.max`**
 （那是一步能寻址的行数；93 层 K3 的 slot 449 MB，按 `rows.max` 256 预留就是 115 GB，EP4 直接 OOM）；
 `tokens` 给则页数 = tokens / 页单位（manifest 里 `index_into` 该 state 的最大页单位，block table 的
-`stride`），不会出现半页；`tokens: None`（kern-serve 不给 `--capacity` 时的默认）则在 buffer、scratch、
+`stride`），不会出现半页；`tokens: None`（kaze-serve 不给 `--capacity` 时的默认）则在 buffer、scratch、
 定长 state 和 slot 都分完之后 `cuMemGetInfo`，剩余显存减 `HEADROOM`（1 GiB）全给页。
 之前的做法（2026-09-02 至 2026-10-27）是页与 slot 共用一份物理块预算、一类用光时从另一类的空闲对象上
 拆块 remap（后台线程、`Remapping` 拒绝、`Placement` epoch 随 P/D 协议传播）；删掉它是因为 prefill
 将池化、GPU 上的 per-seq state 只是在跑的请求的运行时资源，而 remap 让每个 state 的地址随时间变、
-镜像要跟 epoch、`kern test` 的整块读写只在第一次 remap 之前有效——一套机制换回的只是 slot 数不用
-事先给。整块读写 state（`read_state_at` / `write_state_at` / `zero_states`，kern test 用）现在总是有效。
+镜像要跟 epoch、`kaze test` 的整块读写只在第一次 remap 之前有效——一套机制换回的只是 slot 数不用
+事先给。整块读写 state（`read_state_at` / `write_state_at` / `zero_states`，kaze test 用）现在总是有效。
 `Runtime::lease(tokens)` 一次租下 KV 页和每个 per-seq state 的一个 slot
 （租时在 stream 上清零），`Lease::seq_line(table, r)` 给出 line 表的项（宽表
 `[lines, seqs, w]` 的格宽由 `seq_width` 给出，caller 决定 line 落在哪一项）；
@@ -73,14 +73,14 @@ checkpoint 自己那页不动），state 拷进新 slot；租约的 `prefix()` =
 `slot(pos)` 拒绝 `pos < prefix`，也拒绝落在已封进链的页里的位置（`checkpoint` 之后
 那些整页有了 `Node`，封它们的租约也不能再写；harness 读字节走 `page_ids()`）。谁拿着句柄谁持有：页在最后一个 lease /
 checkpoint drop 时回池，checkpoint 本身不会被 runtime 淘汰。
-纯 host 的 `Prefix` 索引（`kern-pool/prefix.rs`，设计见 `pool.md`）是 token 键的 radix
+纯 host 的 `Prefix` 索引（`kaze-pool/prefix.rs`，设计见 `pool.md`）是 token 键的 radix
 tree：`insert(&tokens, cp)` 把 checkpoint 挂在它的 token 路径上（同样的 token 是同一个
 条目），`lookup(tokens)` 给出覆盖 prompt 真前缀（不含最后一个 token）的最长可用条目，
 `Hit` 持有条目的一个 clone；`evict()` 丢掉最不值钱的条目（分档见 `pool.md`；同一条路径
 叶子先走，drop 叶子才真正还页）；逻辑时钟计数，不读钟，同样的
 token 序列给同样的判定。决策（共享哪些页、拷哪一页、
 拷哪个 slot）由 `Pool` 在 host 上算成 `Copies`，runtime 只在 stream 上执行拷贝。
-kern run / kern test 仍默认 4096（test 的 workload 抽样以 capacity 为界）。
+kaze run / kaze test 仍默认 4096（test 的 workload 抽样以 capacity 为界）。
 
 **fork（K2）**：`Runtime::fork(&mut parent, len, tokens)` 从一条活着的序列的前 `len`
 个 token 分出一条新序列：整页共享（引用计数 +1），`len` 落在页中间时把那一页拷一份
@@ -92,7 +92,7 @@ state），纯 KV 模型可以分在任何位置。和 `lease_from` 是同一套
 
 **host 层（K3，2026-10-27 删除）**：曾经的 pinned-DRAM 一层（`reserve_host` / `room` / `park` /
 `wake` / `Waking` / `awake`、`park_now` / `wake_now` / `copy_out` / `copy_in`、transfer stream、
-`park.rs`、`kern-pool/host.rs`、`Prefix` 的 `Tier::{Resident, Parked}`）让位给 Mooncake 池化层
+`park.rs`、`kaze-pool/host.rs`、`Prefix` 的 `Tier::{Resident, Parked}`）让位给 Mooncake 池化层
 （roadmap）；runtime 只剩 compute stream，`Prefix<R>` 一层，`evict()` 只丢。当时的实测留作参考
 （tray08 GB300 单卡，2026-09-03）：qwen3.8-27b 形状 98k token = 6.12 GiB，D2H 34 ms（180 GiB/s）、
 H2D 31 ms（197 GiB/s），pinned 块落在另一颗 Grace 上时 53 / 52 ms（所以 pinned 分配要绑卡所在的
@@ -114,14 +114,14 @@ NUMA 节点）；C2C 单向 memcpy 116–119 GiB/s（D2H）/ 85–117（H2D）�
 夹在自己的区间里）跑 `cublasLtMatmulAlgoCheck`，并要求 workspace 不超过 `Workspace` 的 32 MiB；
 设不上或查不过就是 kernel artifact 错误，绝不静默退回启发式。发射时不查启发式、不同步、
 不回读，workspace 用 `Workspace` 的。按形状换算法用 `when`：一个 op 每段 m 区间一个 launch，
-各带自己的 `algo`。算法怎么选不归 kern：调用方在自己的真实负载里计时，把赢家写进
-manifest，输出照常由 `kern test` 对参考把关。不切 K 不等于逐位相同：sm_89 上 `sliced`
+各带自己的 `algo`。算法怎么选不归 kaze：调用方在自己的真实负载里计时，把赢家写进
+manifest，输出照常由 `kaze test` 对参考把关。不切 K 不等于逐位相同：sm_89 上 `sliced`
 的核（algo 30/31/16）在块内按 warp 切 k，`SPLITK_NUM` 却报 1，结果与 algo 5/6/21 不同；
 cuBLAS 只承诺同一算法在同架构、同库版本上可复现，所以换 `algo` 前要对输出重新把关。
 `extern:cublas_bf16_tn_f32` uses the same mapping with an **f32** output.
 It uses the stream's cuBLASLt handle, `CUDA_R_32F` layouts for C and D,
 `CUBLAS_COMPUTE_32F`, and a 32 MiB workspace for eager execution and graph
-capture. This removes kern's classic cuBLAS handle, whose destruction could
+capture. This removes kaze's classic cuBLAS handle, whose destruction could
 fail with mismatched cuBLAS and cuBLASLt builds in a host process. On L20,
 the 32 MiB budget matched `cublasGemmEx` bit for bit for the tested shapes
 on cuBLAS 13.0 and 13.1. A zero budget changed the heuristic's selection.
@@ -160,7 +160,7 @@ NCCL 版本钉在 cudarc 的 `nccl` 绑定（2.30），运行时 dlopen 无版�
 拒绝则退回并 warn），否则（HGX B300、没有 IMEX channel 的 tray）不带：
 `PeerHandle` 是 `Fabric`（64 B handle）或 `Local`（allocation handle 本
 身，只在导出进程内有意义，`cuMemMap` 直接收），两条路对 kernel 完全一样
-——peer buffer 里都是本 rank 可寻址的 VA。`KERN_NO_FABRIC=1` 强制走
+——peer buffer 里都是本 rank 可寻址的 VA。`KAZE_NO_FABRIC=1` 强制走
 `Local`，是在有 fabric 的 tray 上跑 B300 路径门禁的钩子。manifest 带 `topology` 时
 `Runtime::load(.., Some(&Topology))` 给出本 rank 在每个组的下标（大小
 必须与 manifest 一致），`{"rank": g}` 实参在 compile 时烧成常量。
@@ -173,15 +173,15 @@ NCCL 版本钉在 cudarc 的 `nccl` 绑定（2.30），运行时 dlopen 无版�
 该组的每个 `peer` buffer（同一目标只映射一次），映射与 runtime 同寿命。
 调用者走的是包在这两个之上的一次握手：`offer()` 给出本 rank 的 `Offer`（manifest 摘要、
 全部 handle、本 rank 当 0 号成员的每个 NCCL 组的 id），`Offer::to_bytes()` 是线格式
-（有 `Local` handle 时报错，并指向 `KERN_NO_FABRIC` / 容器没挂 IMEX channel），
-传输是 caller 的事（kern-serve 的 TCP head、引擎的 gloo 组、`cross_collective` 的
+（有 `Local` handle 时报错，并指向 `KAZE_NO_FABRIC` / 容器没挂 IMEX channel），
+传输是 caller 的事（kaze-serve 的 TCP head、引擎的 gloo 组、`cross_collective` 的
 rendezvous）；`connect({组: 成员序的 offers})` 检查全员 manifest 摘要一致、逐组
 `import_peers`、确认没有 peer buffer 漏填、再 join 每个 NCCL 组。`once` 程序和其后的
 跨 rank barrier 留给 caller：只有它知道全组什么时候都跑完了。
 所有 peer buffer 填满之前 `run`/`run_range`/`capture`/`time_*` 一律
 `Api` 错误。装载时收到 peer buffer 的每个 kernel launch 都过
 `cuobjdump -sass` 扫描，见 manifest.md 信任边界一节。门禁
-`crates/kern-runtime/examples/peer_barrier.rs`：同进程 4 个 Runtime 各占一
+`crates/kaze-runtime/examples/peer_barrier.rs`：同进程 4 个 Runtime 各占一
 卡，一份 SPMD manifest（`tools/kernels-src/peer_barrier.cu`：release 存到
 每个成员的 flags、acquire 自旋 + globaltimer 超时、错误码落 output），
 tray03 4×GB300 实测 captured burst **3.75 µs/barrier**、eager run+sync
@@ -193,7 +193,7 @@ finished 指针（buffer 基址 + call offset）`cuTensorMapEncodeTiled` 成
 128 字节镜像，拷进 pack 镜像的字段偏移处，launch 时整个 pack 按值塞进参数
 槽（ABI 校验里它就是一个 `bytes<n>` 参数）；`cluster` 走 `cuLaunchKernelEx` +
 `CU_LAUNCH_ATTRIBUTE_CLUSTER_DIMENSION`（无 cluster 的 launch 也走同一
-条路，attrs 为空）。E1 门禁 `crates/kern-runtime/examples/k3_moe_ep.rs`：
+条路，attrs 为空）。E1 门禁 `crates/kaze-runtime/examples/k3_moe_ep.rs`：
 K3 pruned 第 1 层 MoE（224 expert，top-16，mxfp4 权重）作为三个 op 的
 program（`tools/kernels-src/k3_mega_stage.cu` 的 quant_x / write_routing
 往 slab 里写，然后 DeepGEMM MegaMoE 一个 launch：dispatch → L1 → situ →
@@ -236,7 +236,7 @@ fabric 映射的源上每次约 90 µs 固定开销，DSV4.1 每 rank 24923 次 
 2.3 s、8 条 2D 1.2–2.2 s、8 条 1D 0.5–0.7 s（111–148 GiB/s）；先发完设备拷贝再填
 host placement 的 buffer（第一个到的 rank 填，其余等），engram 一张 94 GiB 表 DtoH
 约 1 s，整段 2.2 s（tray18，2026-09-14）。
-同一张卡上接连装两份只差 kernel 的 manifest（`kern test` 的 A 与 B）时权重不必
+同一张卡上接连装两份只差 kernel 的 manifest（`kaze test` 的 A 与 B）时权重不必
 装两次：`Runtime::into_resident` 把已绑定的设备权重 buffer 从要丢弃的 runtime
 里拿出来（`Resident`，其余 state、workspace、program 随 runtime 释放），
 `Runtime::load_over` 在分配时按名字认领声明相同的 buffer——dtype、shape、
@@ -245,7 +245,7 @@ placement、export、`bind` 的张量都相同——直接当作已填，`load_w
 同一个 rank（gpu 和 rank 不同时 `load_over` 拒绝）。host placement 的权重不走
 这条路，它们本来就经 `HostWeights` 在同一 scope 内共享。
 
-**Tracing (`kern_runtime::trace`)**: `trace::start()` subscribes the process to CUPTI's
+**Tracing (`kaze_runtime::trace`)**: `trace::start()` subscribes the process to CUPTI's
 hardware event system (HES) and must run before any CUDA context exists (HES is chosen once per
 process); off, the runtime touches nothing of it. It speaks CUPTI's subscriber-scoped (V2) API, so it
 needs libcupti 13.3 or newer at run time and refuses an older one; a process that already holds a V1
@@ -280,18 +280,18 @@ CUPTI hands a buffer over only when asked: a periodic flush (`cuptiActivityFlush
 full ones, and an 8 MiB buffer holds 20–30 thousand kernels, seconds of serving. Under HES a flush seals
 the buffer eager launches are filling while its newest records still wait for their timestamps and
 gives it to the next flush, so one flush per collect leaves an eager kernel a whole collect behind and
-the second takes it now. Measured on GB300 at kern-serve's 200 ms collect, p50 delivery eager / graph:
+the second takes it now. Measured on GB300 at kaze-serve's 200 ms collect, p50 delivery eager / graph:
 one flush 300 / 98 ms, one flush and a 100 ms period 193 / 54 ms, two flushes 104 / 98 ms; p99 stays
 near one collect in all three, well inside the 2 s the counters settle behind. `trace::finish()` is the
 last collect: a forced flush on top, kernel records with no end yet dropped, and every issue still
 waiting returned with the kernels it has. `trace::dropped()` counts records CUPTI dropped or handed
 over unfinished, `trace::hes()` says whether HES is what CUPTI ended
 up using (it falls back to software timestamps silently). No kernel is inserted; the consumers are
-kern-serve's `--trace` (serve.md "Tracing"), a manifest hosted in another engine (`kern.trace`,
-sglang.md "Tracing"), both writing kern-trace's files, and `kern bench`, whose samples are traced
+kaze-serve's `--trace` (serve.md "Tracing"), a manifest hosted in another engine (`kaze.trace`,
+sglang.md "Tracing"), both writing kaze-trace's files, and `kaze bench`, whose samples are traced
 replays of a program's graph, any of its calls left out (`profile::Graph`, bench.md).
 
-**Counters (`kern_runtime::counters`)**: `Sampler::start(device, interval)` turns on CUPTI's PM
+**Counters (`kaze_runtime::counters`)**: `Sampler::start(device, interval)` turns on CUPTI's PM
 sampling beside the trace (HES still stamps every kernel): every `interval` the GPU writes its
 performance-monitor counters into a 512 MiB host buffer itself, so no kernel is replayed or inserted.
 `collect()` decodes the buffer into back-to-back `Sample`s on the kernels' clock: SM clock, SM and
@@ -313,7 +313,7 @@ Measured on GB300 (2026-11-16): ~24 µs of host time a sample (0.24 core at 100 
 refuses intervals under 50 µs (`FLOOR`); the hardware samples no faster than ~20 µs anyway. Sampling
 draws ~35 W more at any interval and does not change kernel durations.
 
-**错误分类**（`kern_runtime::Error`，按"谁需要行动"分变体）：
+**错误分类**（`kaze_runtime::Error`，按"谁需要行动"分变体）：
 `ManifestParse`/`ManifestVerify`/`Manifest`（provider 修生成器）、
 `KernelArtifact`（cubin 缺失/哈希不符/ABI 不匹配/peer launch 含 multicast
 指令，重新抽核）、
@@ -322,9 +322,9 @@ draws ~35 W more at any interval and does not change kernel durations.
 `Call`（定位 call 表位置并包住底层错误）、`Cuda`/`Driver`/`Blas`
 （执行期 CUDA 失败）。
 
-## Caller 契约（`crates/kern-run`）
+## Caller 契约（`crates/kaze-run`）
 
-`kern run` 是 qwen3-4b 的 caller 契约（CLI 用 clap，日志走 tracing 到
+`kaze run` 是 qwen3-4b 的 caller 契约（CLI 用 clap，日志走 tracing 到
 stderr，`RUST_LOG` 控制级别，stdout 只出生成文本）：**chunked prefill**——
 前 n-1 个 prompt token 按 `--chunk`（默认 512，clamp 到 tokens 上界）切块
 连调 `prefill`（每块填 token_ids/positions/slot_mapping 前缀 + seq_lens=
@@ -357,7 +357,7 @@ wait on it; the call's launches then go to its own lane's stream with its own la
 Eagerly these are concurrent streams; under capture, parallel branches of the graph. A program starts
 and ends on lane 0 (verifier), so fetch / mark / the next program / the host stream of `enqueue_after`
 are unchanged; collectives are on lane 0 only (verifier) and still go to the compute stream. Running a
-range of calls (the harness, `kern test`) stays serial on lane 0 in list order: the list
+range of calls (the harness, `kaze test`) stays serial on lane 0 in list order: the list
 order is a valid serial order, and the verifier's no-race rule makes it equal to any concurrent one.
 
 **Branches (2026-12-09).** A manifest whose calls run on a flag (manifest.md, Branches) loads a runtime
@@ -385,7 +385,7 @@ D's attention followed the non-PDL absorb; with absorb moved to lane 1 it follow
 releases its dependents at entry, and that exposed its false `pdl` reading `lens` before the wait
 (lessons.md 2026-11-05).
 
-The gate is `crates/kern-runtime/examples/lanes.rs` (`tools/kernels-src/lanes.cu`): one program written
+The gate is `crates/kaze-runtime/examples/lanes.rs` (`tools/kernels-src/lanes.cu`): one program written
 on one lane and on two (lane 0 two 500 µs steps, lane 1 two 1 ms steps, a cuBLAS GEMM on each, a PDL
 join; a step releases its dependents at once). Every checked run takes a new input and checks the
 join's result; the four runs (eager / graph x one lane / two lanes) give byte-identical outputs, and the
@@ -409,7 +409,7 @@ staging（pageable 会退化成驱动同步拷贝）。
 Berlin. ..."；150 token 长文不劣化，KV 跨页正常），完整 step（含采样回读）
 graph 2.7 ms ≈ 377 tok/s、eager ~3.0 ms，两路输出逐 token 一致。对照：
 vLLM 0.28 本尊同卡 bs=1（TRITON_ATTN、graph 默认开）2.44 ms/token ≈
-409 tok/s——kern ~92%。
+409 tok/s——kaze ~92%。
 **chunked prefill 实测**：709 token prompt 两块（512+197）58–60ms ≈
 **12k tok/s**，vs 逐 token 假 prefill 2.18s——TTFT 提升 ~37×；三路交叉
 验证（chunk=512 走图 / chunk=1 逐 token / eager）生成逐字节一致，2D 与
@@ -420,9 +420,9 @@ vLLM 0.28 本尊同卡 bs=1（TRITON_ATTN、graph 默认开）2.44 ms/token ≈
   cublasLt），但 heuristic 选出的 nvjet 内核和 vLLM 完全一致、逐核耗时
   持平（128x8 17.1 vs 17.7µs、splitK 7.9 vs 8.6、lm_head GEMV 124 vs
   126µs 已近带宽极限）——GEMM 不是差距。
-- 每步 GPU busy：kern 2.25ms < vLLM 2.58ms（我们的 kernel 时间反而短，
+- 每步 GPU busy：kaze 2.25ms < vLLM 2.58ms（我们的 kernel 时间反而短，
   vLLM torch.compile 的 triton 小核并不更快）；差距全在每步边界 GPU
-  空转：kern ~174µs vs vLLM ~71µs——我们 sync→8B 回读→4×H2D→graph
+  空转：kaze ~174µs vs vLLM ~71µs——我们 sync→8B 回读→4×H2D→graph
   launch 纯串行，vLLM async scheduling 把 host 活藏进 GPU 时间。
 
 ## 端到端流程（dump → manifest → run，宿主机裸跑即可，不需要 docker）
@@ -440,17 +440,17 @@ CUDA_VISIBLE_DEVICES=0 tools/capture_qwen3.sh        # -> dumped-kernels/pid<N>/
                                                      # -> examples/qwen3-4b.json
 
 # 4) 抽核：按 manifest 钉的 sha256 从 dump 里拷 module、从 target/cubins 拷
-#    手写核（registry 缓存 ~/.cache/kern/blobs，tools/kernels/import_handwritten.py 放的），落地 <module>-<sha12>.cubin；目录只增不减
+#    手写核（registry 缓存 ~/.cache/kaze/blobs，tools/kernels/import_handwritten.py 放的），落地 <module>-<sha12>.cubin；目录只增不减
 tools/extract_kernels.sh examples/qwen3-4b.json dumped-kernels/pid<N>   # -> kernels/
-# 或 `kern kernels`：按 kern.toml 的 [kernels].dumps/.sources 给每个 target 的 manifest 与 reference 落 cubin
+# 或 `kaze kernels`：按 kaze.toml 的 [kernels].dumps/.sources 给每个 target 的 manifest 与 reference 落 cubin
 
 # 5) 权重：就是 HF checkpoint 目录，不导出（拼接在 `bind`、派生表在 `load`
 #    once program，都由生成器写进 manifest；见 manifest.md「权重」）
 ln -s /path/to/hf/snapshots/<rev> weights/Qwen3-4B
 
 # 6) 跑（构建在 kernel-lab 容器里做；binary 宿主机 dlopen CUDA 直接跑）
-./target/release/kern run            # 一切来自 kern.toml 的 target；flag 覆盖：
-./target/release/kern run \
+./target/release/kaze run            # 一切来自 kaze.toml 的 target；flag 覆盖：
+./target/release/kaze run \
   --manifest examples/qwen3-4b.json --kernels kernels \
   --weights weights/Qwen3-4B \
   --gpu 3 --capacity 4096 --chunk 512 --prompt "The capital of France is" --steps 320

@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { DIVERGE, MARGINS } from "./margins";
 
-const REPO = "https://github.com/pegainfer-project/kern";
+const REPO = "https://github.com/kaze-project/kaze-core";
 // the last revision that carried the record, its manifests and its generator
 const TREE = `${REPO}/blob/a0101a6e9df2e0f4f670231fca885f7ea3333ddb`;
 const DOC = `${TREE}/docs/qwen38-bringup.md`;
@@ -94,7 +94,7 @@ function Timeline() {
 const COST = [
   { l: "runtime + schema", n: 49, cls: "runtime" },
   { l: "generator", n: 1417, cls: "gen" },
-  { l: "six kernels", n: 360, cls: "kern" },
+  { l: "six kernels", n: 360, cls: "kaze" },
   { l: "one-off tooling", n: 1000, cls: "tool" },
 ];
 function CostBar() {
@@ -128,7 +128,7 @@ function CostBar() {
 // --------------------------------------------------------- architecture
 function Sketch() {
   return (
-    <svg className="q-sketch" viewBox="0 0 1000 420" role="img" aria-label="Two vLLM captures feed one generator, which writes two manifests plus pinned kernels and six handwritten ones; the unchanged kern runtime executes them on the GPU">
+    <svg className="q-sketch" viewBox="0 0 1000 420" role="img" aria-label="Two vLLM captures feed one generator, which writes two manifests plus pinned kernels and six handwritten ones; the unchanged kaze runtime executes them on the GPU">
       <defs>
         <filter id="rough" x="-2%" y="-2%" width="104%" height="104%">
           <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="7" />
@@ -233,7 +233,7 @@ function Pages() {
 function Bars({ a, b, la, lb, unit, max }: { a: number; b: number; la: string; lb: string; unit: string; max: number }) {
   return (
     <div className="q-bars">
-      <div className="q-bar-row q-bar-kern">
+      <div className="q-bar-row q-bar-kaze">
         <span className="q-mono">{la}</span>
         <i style={{ width: `${(a / max) * 100}%` }} />
         <strong>{a}</strong>
@@ -254,7 +254,7 @@ function Margins() {
   const rowH = 46;
   const clip = 4;
   return (
-    <svg className="q-margins" viewBox={`0 0 ${W} ${MARGINS.length * rowH + 30}`} role="img" aria-label="Top-2 logit margin at each of 200 decode steps for five prompts; every position where a kern configuration diverged from the reference has a margin of at most one bf16 quantum">
+    <svg className="q-margins" viewBox={`0 0 ${W} ${MARGINS.length * rowH + 30}`} role="img" aria-label="Top-2 logit margin at each of 200 decode steps for five prompts; every position where a kaze configuration diverged from the reference has a margin of at most one bf16 quantum">
       {MARGINS.map((row, r) => {
         const base = r * rowH + rowH - 6;
         return (
@@ -292,8 +292,8 @@ export default function Qwen38Page() {
   return (
     <main className="q-page">
       <header className="site-header">
-        <a className="wordmark" href="/" aria-label="Kern home">
-          KERN<span className="wordmark-dot">■</span>
+        <a className="wordmark" href="/" aria-label="Kaze home">
+          KAZE<span className="wordmark-dot">■</span>
         </a>
         <nav aria-label="Primary navigation">
           <a href="#cost">COST</a>
@@ -315,7 +315,7 @@ export default function Qwen38Page() {
           <div className="q-hero-side">
             <div>
               <strong>2h 18m</strong>
-              <span>to Qwen3.8-27B running on kern —<br />a 64-layer hybrid linear-attention model<br />plus its DFlash2 speculative draft</span>
+              <span>to Qwen3.8-27B running on kaze —<br />a 64-layer hybrid linear-attention model<br />plus its DFlash2 speculative draft</span>
             </div>
             <div>
               <strong>1</strong>
@@ -357,8 +357,8 @@ export default function Qwen38Page() {
         <div className="section-number">03 / SPEED</div>
         <h2>PLAIN DECODE 85%.<br />SPECULATIVE AT PARITY.</h2>
         <div className="q-speed">
-          <Bars a={81} b={95} la="KERN" lb="vLLM 0.28" unit="DECODE · tok/s" max={100} />
-          <Bars a={178} b={176} la="KERN" lb="vLLM 0.28" unit="DFLASH2 SPECULATIVE · tok/s" max={220} />
+          <Bars a={81} b={95} la="KAZE" lb="vLLM 0.28" unit="DECODE · tok/s" max={100} />
+          <Bars a={178} b={176} la="KAZE" lb="vLLM 0.28" unit="DFLASH2 SPECULATIVE · tok/s" max={220} />
           <div className="q-stat">
             <strong>2.61</strong>
             <span>tokens per round<br /><em>2.46 for the reference draft</em></span>
@@ -398,7 +398,7 @@ export default function Qwen38Page() {
           <a href={DOC} target="_blank" rel="noreferrer">FULL TIMELINE, UTC ↗</a>
           <a href={`${TREE}/examples/qwen3.8-27b-dflash2.json`} target="_blank" rel="noreferrer">THE SPECULATIVE MANIFEST ↗</a>
           <a href={`${TREE}/tools/gen_qwen35.py`} target="_blank" rel="noreferrer">THE GENERATOR ↗</a>
-          <a href="/">← KERN</a>
+          <a href="/">← KAZE</a>
         </div>
       </section>
     </main>

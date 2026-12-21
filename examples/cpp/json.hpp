@@ -12,7 +12,7 @@
 #include <variant>
 #include <vector>
 
-namespace kern::json {
+namespace kaze::json {
 
 struct Value;
 using Array = std::vector<Value>;
@@ -289,4 +289,4 @@ inline Value parse_file(const std::string& path) {
     return parse(ss.str());
 }
 
-}  // namespace kern::json
+}  // namespace kaze::json

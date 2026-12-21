@@ -1,4 +1,4 @@
-/* KERN Manifest Studio — Interactive Blueprint Engine */
+/* KAZE Manifest Studio — Interactive Blueprint Engine */
 (function () {
   "use strict";
 
@@ -2519,7 +2519,7 @@
   }
 
   // ==================== VIEW 2: MEMORY & PEAK BUDGET ====================
-  const HEADROOM_BYTES = 1024 * 1024 * 1024;       // 1 GiB (`kern_runtime::HEADROOM`)
+  const HEADROOM_BYTES = 1024 * 1024 * 1024;       // 1 GiB (`kaze_runtime::HEADROOM`)
   const CUBLAS_WORKSPACE_BYTES = 32 * 1024 * 1024; // 32 MiB (`cublas::Blas`)
   const GPU_PRESETS_GIB = [24, 48, 80, 96, 141, 192];
 
@@ -2558,7 +2558,7 @@
     return Math.ceil(bytes / MEM_ALIGN) * MEM_ALIGN;
   }
 
-  // Exact port of `kern_runtime::derive::plan` (`crates/kern-runtime/src/derive.rs`):
+  // Exact port of `kaze_runtime::derive::plan` (`crates/kaze-runtime/src/derive.rs`):
   // first-fit 256B-aligned staging windows across `once` derive calls.
   function computeDeriveStaging(manifest, varsMax) {
     const buffers = manifest.buffers || {};

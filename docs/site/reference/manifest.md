@@ -1,6 +1,6 @@
 # Manifest schema
 
-The manifest is Kern's portable wire contract. The current format is schema
+The manifest is Kaze's portable wire contract. The current format is schema
 version 4.
 
 ## Canonical schema
@@ -8,14 +8,14 @@ version 4.
 The JSON Schema is generated from the Rust manifest types and checked into the
 repository:
 
-- [Browse the rendered schema](https://kern-baa.pages.dev/schema/)
-- [Inspect a manifest in Studio](https://kern-baa.pages.dev/studio/)
-- [Download `manifest-v7.schema.json`](https://kern-baa.pages.dev/schema/manifest-v7.schema.json)
-- [View the source on GitHub](https://github.com/pegainfer-project/kern/blob/master/schema/manifest-v7.schema.json)
+- [Browse the rendered schema](https://core.kaze-project.org/schema/)
+- [Inspect a manifest in Studio](https://core.kaze-project.org/studio/)
+- [Download `manifest-v7.schema.json`](https://core.kaze-project.org/schema/manifest-v7.schema.json)
+- [View the source on GitHub](https://github.com/kaze-project/kaze-core/blob/main/schema/manifest-v7.schema.json)
 
-Use it for editor completion and generic structural checks. Run `kern verify`
+Use it for editor completion and generic structural checks. Run `kaze verify`
 for the cross-field invariants and serving protocol validation implemented by
-Kern.
+Kaze.
 
 ## Top-level responsibilities
 

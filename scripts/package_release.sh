@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Package built `kern` and `kern-serve` for a GitHub release and prove they
+# Package built `kaze` and `kaze-serve` for a GitHub release and prove they
 # start without a CUDA toolkit: no CUDA library linked (the runtime dlopens
 # them), the version the tag says.
 #
 #   scripts/package_release.sh VERSION TARGET OUT_DIR
 #
-# Reads target/release/kern (or $KERN_BIN) and target/release/kern-serve
-# (or $KERN_SERVE_BIN); writes
-# OUT_DIR/kern-TARGET.tar.gz and OUT_DIR/kern-TARGET.tar.gz.sha256. Run it
+# Reads target/release/kaze (or $KAZE_BIN) and target/release/kaze-serve
+# (or $KAZE_SERVE_BIN); writes
+# OUT_DIR/kaze-TARGET.tar.gz and OUT_DIR/kaze-TARGET.tar.gz.sha256. Run it
 # where the binaries were built; the checks run them.
 set -euo pipefail
 
@@ -16,9 +16,9 @@ version=${1#v}
 target=$2
 out=$3
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-bin=${KERN_BIN:-$root/target/release/kern}
-serve=${KERN_SERVE_BIN:-$root/target/release/kern-serve}
-asset=kern-$target
+bin=${KAZE_BIN:-$root/target/release/kaze}
+serve=${KAZE_SERVE_BIN:-$root/target/release/kaze-serve}
+asset=kaze-$target
 
 fail() { echo "package: $*" >&2; exit 1; }
 
@@ -38,15 +38,15 @@ check "$bin"
 check "$serve"
 
 # A GPU-free command runs end to end: the loader is satisfied here.
-"$bin" verify "$root/crates/kern-manifest/tests/fixtures/paged.json" >/dev/null
+"$bin" verify "$root/crates/kaze-manifest/tests/fixtures/paged.json" >/dev/null
 "$serve" --help >/dev/null
 
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
-install -m 0755 "$bin" "$stage/kern"
-install -m 0755 "$serve" "$stage/kern-serve"
+install -m 0755 "$bin" "$stage/kaze"
+install -m 0755 "$serve" "$stage/kaze-serve"
 install -m 0644 "$root/LICENSE" "$stage/LICENSE"
 mkdir -p "$out"
-tar -C "$stage" -czf "$out/$asset.tar.gz" kern kern-serve LICENSE
+tar -C "$stage" -czf "$out/$asset.tar.gz" kaze kaze-serve LICENSE
 (cd "$out" && sha256sum "$asset.tar.gz" >"$asset.tar.gz.sha256")
 echo "$out/$asset.tar.gz"

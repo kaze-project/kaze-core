@@ -1,6 +1,6 @@
-# Pure-Python kern runner and server
+# Pure-Python kaze runner and server
 
-A standalone pure-Python reference consumer for a kern v7 manifest with no
+A standalone pure-Python reference consumer for a kaze v7 manifest with no
 Rust runtime dependency:
 
 - `manifest.py` — zero-dependency v7 manifest parser, constant expansion, scalar expressions, and `Protocol` projection (pure CPU)
@@ -18,6 +18,6 @@ python3 -m unittest discover -s examples/python -p test_manifest.py
 ## Run
 
 ```bash
-python3 examples/python/run.py --config /path/to/kern.toml --prompt "The capital of France is"
-python3 examples/python/server.py --config /path/to/kern.toml --port 8000
+python3 examples/python/run.py --config /path/to/kaze.toml --prompt "The capital of France is"
+python3 examples/python/server.py --config /path/to/kaze.toml --port 8000
 ```

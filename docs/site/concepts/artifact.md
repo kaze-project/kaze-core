@@ -1,6 +1,6 @@
 # The model artifact
 
-Kern moves model-specific execution structure out of the runtime and into a
+Kaze moves model-specific execution structure out of the runtime and into a
 versioned artifact. The artifact is the unit that is verified and shipped.
 
 ## Its three parts
@@ -29,7 +29,7 @@ configuration or command-line flags, not in the portable manifest.
 
 ## What belongs where
 
-| Concern | Manifest | `kern.toml` |
+| Concern | Manifest | `kaze.toml` |
 | --- | --- | --- |
 | Buffer dtype and shape | Yes | No |
 | Program and launch order | Yes | No |

@@ -2,7 +2,7 @@ name: Deploy website
 
 on:
   push:
-    branches: [master]
+    branches: [main]
     paths:
       - "website/**"
       - "docs/.vitepress/**"
@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: deploy-kern-website
+  group: deploy-kaze-core-website
   cancel-in-progress: true
 
 permissions:
@@ -73,7 +73,7 @@ jobs:
           wranglerVersion: "4.127.1"
           command: >-
             pages deploy dist
-            --project-name=kern
-            --branch=master
+            --project-name=kaze-core
+            --branch=main
             --commit-hash=${{ github.sha }}
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}

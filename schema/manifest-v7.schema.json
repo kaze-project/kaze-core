@@ -290,7 +290,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional prior on the contents; the runtime rejects out-of-domain input writes and `kern test` synthesizes values from it."
+          "description": "Optional prior on the contents; the runtime rejects out-of-domain input writes and `kaze test` synthesizes values from it."
         },
         "dtype": {
           "$ref": "#/$defs/DType",
@@ -492,7 +492,7 @@
     },
     "Cut": {
       "additionalProperties": false,
-      "description": "One stage of a manifest cut into a pipeline (`kern cut`): every stage of one cut carries the same `id`; stage `stage` of `stages` receives its predecessor's activations and sends its own to the next.",
+      "description": "One stage of a manifest cut into a pipeline (`kaze cut`): every stage of one cut carries the same `id`; stage `stage` of `stages` receives its predecessor's activations and sends its own to the next.",
       "properties": {
         "id": {
           "description": "Names the cut: a hash of the manifest it was cut from and where.",
@@ -2475,7 +2475,7 @@
       "type": "object"
     }
   },
-  "$id": "https://kern-baa.pages.dev/schema/manifest-v7.schema.json",
+  "$id": "https://core.kaze-project.org/schema/manifest-v7.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "The resolved contract: vars, states, buffers, modules, ops and programs.\nThe wire format also accepts optional `constants`, expanded during\ndeserialization. Use [`crate::json_schema`] for the complete wire schema;\nthis type's derived schema describes the resolved numeric form.",
@@ -2584,6 +2584,6 @@
     "ops",
     "programs"
   ],
-  "title": "kern manifest v7",
+  "title": "kaze manifest v7",
   "type": "object"
 }

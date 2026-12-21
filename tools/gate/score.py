@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Score the gate: serve each candidate manifest with kern-serve on one GPU,
+"""Score the gate: serve each candidate manifest with kaze-serve on one GPU,
 check it against a recording, stop it; when each one was caught, timed from
 the server's start, weights included (README.md):
 
-    python3 tools/gate/score.py --kern-serve target/release/kern-serve --kernels K --weights W \\
+    python3 tools/gate/score.py --kaze-serve target/release/kaze-serve --kernels K --weights W \\
         --record ref.json.gz --out results/ --gpu 0 --max-seqs 128 --slots 258 --seeds 41 42 43 [--tier fast] [--exact | --changed] -- mutants/*.json
 """
 
@@ -23,9 +23,9 @@ HERE = Path(__file__).resolve().parent
 
 
 def serve(a, manifest: Path, log: Path) -> subprocess.Popen:
-    cmd = [str(a.kern_serve), "--manifest", str(manifest), "--kernels", str(a.kernels), "--weights", str(a.weights),
+    cmd = [str(a.kaze_serve), "--manifest", str(manifest), "--kernels", str(a.kernels), "--weights", str(a.weights),
            "--gpu", str(a.gpu), "--port", str(a.port)]
-    env = {**os.environ, "RUST_LOG": os.environ.get("RUST_LOG", "kern_serve=info")}
+    env = {**os.environ, "RUST_LOG": os.environ.get("RUST_LOG", "kaze_serve=info")}
     p = subprocess.Popen(cmd, stdout=open(log, "wb"), stderr=subprocess.STDOUT, env=env)
     while p.poll() is None:
         try:
@@ -33,7 +33,7 @@ def serve(a, manifest: Path, log: Path) -> subprocess.Popen:
             return p
         except Exception:
             time.sleep(0.5)
-    raise RuntimeError(f"kern-serve exited {p.returncode}: see {log}")
+    raise RuntimeError(f"kaze-serve exited {p.returncode}: see {log}")
 
 
 def stop(p: subprocess.Popen) -> None:
@@ -76,7 +76,7 @@ def one(a, manifest: Path, seed: int) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--kern-serve", type=Path, required=True)
+    ap.add_argument("--kaze-serve", type=Path, required=True)
     ap.add_argument("--kernels", type=Path, required=True)
     ap.add_argument("--weights", type=Path, required=True)
     ap.add_argument("--record", type=Path, required=True)
@@ -84,8 +84,8 @@ def main() -> int:
     ap.add_argument("--gpu", type=int, default=0)
     ap.add_argument("--port", type=int, default=21950)
     ap.add_argument("--tier", choices=["fast", "full"], default="fast")
-    ap.add_argument("--max-seqs", type=int, required=True, help="the concurrent sequences kern-serve runs the manifest at")
-    ap.add_argument("--slots", type=int, required=True, help="the state slots kern-serve provisions for the manifest")
+    ap.add_argument("--max-seqs", type=int, required=True, help="the concurrent sequences kaze-serve runs the manifest at")
+    ap.add_argument("--slots", type=int, required=True, help="the state slots kaze-serve provisions for the manifest")
     ap.add_argument("--seeds", type=int, nargs="+", default=[41])
     ap.add_argument("--exact", action="store_true")
     ap.add_argument("--changed", action="store_true")

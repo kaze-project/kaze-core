@@ -14,10 +14,10 @@ verifies before running.
 ## Install
 
 ```sh
-curl -fsSL https://kern-baa.pages.dev/install.sh | sh      # kern: run, test, bench, verify
+curl -fsSL https://core.kaze-project.org/install.sh | sh      # kaze: run, test, bench, verify
 ```
 
-`kern-serve` is built from source for now: `cargo build --release -p kern-serve`
+`kaze-serve` is built from source for now: `cargo build --release -p kaze-serve`
 (details in [Install](/getting-started/install)).
 
 ## Get the model
@@ -38,7 +38,7 @@ Three flags name the artifact: the manifest, the directory of kernels it
 pins by hash, and the checkpoint. Start the server on one GPU:
 
 ```sh
-kern-serve --manifest kern-qwen38/manifests/qwen3.8-27b.json --kernels kern-qwen38/cubins \
+kaze-serve --manifest kern-qwen38/manifests/qwen3.8-27b.json --kernels kern-qwen38/cubins \
            --weights <your_qwen38_checkpoint_path> --served-model-name qwen3.8-27b
 ```
 
@@ -79,16 +79,16 @@ rank q runs `--gpu g --head host:port --rank q`; this one is single-GPU.
 `--trace` times every kernel on the GPU itself and keeps four counters per
 rank: the device's time split into compute, communication and idle, each
 step's compute time and count by program, shape and context length, and the
-records it missed. `--trace-port <port>` serves them at `/kern/metrics` on
+records it missed. `--trace-port <port>` serves them at `/kaze/metrics` on
 that port, on every rank. `--trace-dir <dir>` also keeps every kernel and
 step on disk, one pair of Parquet files per rank and quarter hour under
-`<dir>/date=YYYY-MM-DD/rank=<q>/`; `POST /kern/trace/rotate` closes the pair
+`<dir>/date=YYYY-MM-DD/rank=<q>/`; `POST /kaze/trace/rotate` closes the pair
 being written so it can be read now.
 
 ## Generate without a server
 
 ```sh
-kern run --manifest kern-qwen38/manifests/qwen3.8-27b.json --kernels kern-qwen38/cubins \
+kaze run --manifest kern-qwen38/manifests/qwen3.8-27b.json --kernels kern-qwen38/cubins \
          --weights <your_qwen38_checkpoint_path> --prompt "The capital of France is" --steps 64
 ```
 
@@ -107,10 +107,10 @@ hf download incoai/Qwen3.8-27B-DFlash2
 ```
 
 ```sh
-kern-serve --manifest kern-qwen38/manifests/qwen3.8-27b-dflash2.json --kernels kern-qwen38/cubins \
+kaze-serve --manifest kern-qwen38/manifests/qwen3.8-27b-dflash2.json --kernels kern-qwen38/cubins \
            --weights <your_qwen38_checkpoint_path> --weights <your_dflash2_checkpoint_path> \
            --served-model-name qwen3.8-27b-dflash2
-kern run   --manifest kern-qwen38/manifests/qwen3.8-27b-dflash2.json --kernels kern-qwen38/cubins \
+kaze run   --manifest kern-qwen38/manifests/qwen3.8-27b-dflash2.json --kernels kern-qwen38/cubins \
            --weights <your_qwen38_checkpoint_path> --weights <your_dflash2_checkpoint_path> \
            --prompt "The capital of France is" --steps 64
 ```
@@ -131,6 +131,6 @@ manifest, and the runtime verified it before executing.
 
 - [The model artifact](/concepts/artifact) — what the manifest contract promises.
 - [Run without Rust: Python & C++20](/guides/python-and-cpp) — drive the same manifest from standalone Python or zero-dependency C++20.
-- [Host inside vLLM and SGLang](/guides/vllm-and-sglang) — serve a manifest inside unmodified vLLM or SGLang via `kern-llm`.
+- [Host inside vLLM and SGLang](/guides/vllm-and-sglang) — serve a manifest inside unmodified vLLM or SGLang via `kaze-llm`.
 - [Test a kernel change](/guides/test-a-kernel-change) — span-level A/B and `e2e-logits` gates before shipping a kernel change.
 - [Trace an SGLang server](/guides/trace-sglang) — GPU-stamped per-kernel Parquet traces in production.

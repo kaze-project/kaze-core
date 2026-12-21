@@ -112,7 +112,7 @@ class DealtTest(unittest.TestCase):
 
 class SummaryTest(unittest.TestCase):
     def test_nothing_run_is_not_a_pass(self):
-        skipped = e2e.Report(target="t", skipped="missing: kern")
+        skipped = e2e.Report(target="t", skipped="missing: kaze")
         _, code = e2e.summarize([skipped])
         self.assertEqual(code, 1)
 

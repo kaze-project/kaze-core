@@ -1,15 +1,15 @@
-# `kern-serve`：continuous batching + OpenAI 兼容 endpoint
+# `kaze-serve`：continuous batching + OpenAI 兼容 endpoint
 
 > Qwen3-4B commands and measurements below are historical. The old fixtures
-> and capture scripts are available at [the last core revision](https://github.com/pegainfer-project/kern/tree/8b25c07).
+> and capture scripts are available at [the last core revision](https://github.com/kaze-project/kaze-core/tree/8b25c07).
 > Current dense Qwen3 development lives in [kern-qwen3](https://github.com/pegainfer-project/kern-qwen3);
 > the legacy DSpark path is not part of that repository.
 
 
 ```bash
 # workspace 成员但不在 default-members 里（serving 栈不进裸 cargo build / CI 的编译）；需要 protoc、libssl-dev
-cargo build --release -p kern-serve
-target/release/kern-serve --manifest examples/qwen3-4b.json --kernels kernels --weights weights/Qwen3-4B --gpu 3 --port 8000
+cargo build --release -p kaze-serve
+target/release/kaze-serve --manifest examples/qwen3-4b.json --kernels kernels --weights weights/Qwen3-4B --gpu 3 --port 8000
 # a manifest with a topology runs one process per GPU: rank 0 adds --listen host:port, rank q runs
 # --gpu g --head host:port --rank q ("每卡一个进程")
 # state 池默认按显存自动定：权重/激活/scratch 分完后，剩余显存减 1 GiB 全给 state，
@@ -17,11 +17,11 @@ target/release/kern-serve --manifest examples/qwen3-4b.json --kernels kernels --
 # /v1/completions、/v1/chat/completions（流式 + chat template）、/v1/models、/metrics
 # --pool-master host:port --pool-device mlx5_bond_0 加入 Mooncake 池化 KV 层（下文「池化 KV 层」）
 # --pool-ssd <dir> keeps the pooled tier on a local disk instead, one GPU ("The pooled tier on a local disk" below)
-# --trace --trace-port <p>: per-rank kernel counters at :<p>/kern/metrics; --trace-dir <dir>: every kernel on disk ("Tracing" below)
+# --trace --trace-port <p>: per-rank kernel counters at :<p>/kaze/metrics; --trace-dir <dir>: every kernel on disk ("Tracing" below)
 ```
 
-manifest / kernels / weights 走 `--manifest` `--kernels` `--weights`（与 `kern run`
-同一套 flag）。kern-serve **不读 kern.toml**：那是改 kernel 的开发循环的文件
+manifest / kernels / weights 走 `--manifest` `--kernels` `--weights`（与 `kaze run`
+同一套 flag）。kaze-serve **不读 kaze.toml**：那是改 kernel 的开发循环的文件
 （reference、dumps、test seed），服务进程的输入全在命令行上，和 vLLM 一样。
 API 里的模型名缺省是 manifest 的 `model`，`--served-model-name` 覆盖。
 tool call 的解析器按 manifest 的 `chat.tool_parser` 选（manifest.md「顶层结构」），
@@ -33,18 +33,18 @@ tool call 的解析器按 manifest 的 `chat.tool_parser` 选（manifest.md「�
 **前端**要的 HF 目录（config.json、tokenizer、chat template、`generation_config.json`
 的 eos）就是 `--weights` 第一项所在的目录：目录本身，或去掉 `.safetensors` 文件名。前端整个来自 [infront](https://github.com/pegainfer-project/infront)（从 pegainfer 拆出来的
 `infront-engine` + `infront-vllm`，底下是 vLLM 官方的 Rust server crates，git dep 钉 infront main 的
-一个 rev），kern 只贡献引擎：`crates/kern-serve`。
+一个 rev），kaze 只贡献引擎：`crates/kaze-serve`。
 
 当前钉在 infront `dc9626c0` / vLLM `6e6d799e`（2026-12-07），之前是 pegainfer-frontend。infront 在
 `ServeOptions` 里声明引擎能做什么：流水线（pp）和 prefill 层（dp）不给 logprobs、没有 sampling fills 的 manifest
-不采样，HTTP 层就把这类请求 400 掉（组 scheduler 的 logprobs 见下文 "logprobs"）（原来 kern 自己的 `refuse.rs` 删了）；`history: History::Boundary`，
+不采样，HTTP 层就把这类请求 400 掉（组 scheduler 的 logprobs 见下文 "logprobs"）（原来 kaze 自己的 `refuse.rs` 删了）；`history: History::Boundary`，
 chat 层渲染一次量出 `Request::history_tokens`（见下文"带循环状态"一条）。之前是 `History::Marks`，
 另外对最近 8 轮各渲染一次给 `history_marks` 供池化层探；2026-10-28 起池化层在 prompt 的每个页边界探
 mark，不再需要前端说更早的轮次在哪，这 8 次渲染省掉（下文「池化 KV 层」）；停止原因并进
 `FinishReason::Stop(StopCause)`。
 更早在 pegainfer 上的 `f53b282f` bump 带来的：
 停止条件改为请求自带的 `StopPolicy`（前端按 vLLM 的规则把 EOS、`ignore_eos`、显式 stop id
-降成一份策略，scheduler 只 `classify`，结束时带 `stop_cause`），kern-serve 不再自己读
+降成一份策略，scheduler 只 `classify`，结束时带 `stop_cause`），kaze-serve 不再自己读
 `generation_config.json` 的 eos，`--stop-tokens` 删除；DSV4.1 renderer 的 reasoning effort
 映射跟着上游 #58316 的 Flash 版参考改了（缺省 75、low 50、high 75，`minimal` / `medium` 拒绝），
 fixture 的期望随之更新。更早的 #56260 仍在：DSV4/V4.1 历史 tool call 的非法 JSON 或非对象参数
@@ -54,7 +54,7 @@ fixture 的期望随之更新。更早的 #56260 仍在：DSV4/V4.1 历史 tool 
 
 ## 分工
 
-- **`kern-serve::scheduler::KernScheduler`** 实现 infront 的 `Scheduler`
+- **`kaze-serve::scheduler::KazeScheduler`** 实现 infront 的 `Scheduler`
   契约（`submit` / `step` / `metrics`），跑在 infront 的 `drive` 轮询线程
   上，独占一个 `Runtime`。策略刻意简单：
   - prefill 优先、不混批：每步先把 waiting 里能坐下的请求按序逐个（bs=1、
@@ -62,13 +62,13 @@ fixture 的期望随之更新。更早的 #56260 仍在：DSV4/V4.1 历史 tool 
     序列做一步 decode；最后一个 prompt token 作为首个 decode 步的输入。
     `--chunk` 缺省是 manifest 的 `tokens` 上界，只能改小。没有预算、没有分时：
     一条长 prompt 进来，正在 decode 的序列等它整条喂完（roadmap D2）。
-    **2026-09-09 tray07 GB300 × 1，Qwen3.8-27B（registry cubins）**：`kern run` 35.9k token
+    **2026-09-09 tray07 GB300 × 1，Qwen3.8-27B（registry cubins）**：`kaze run` 35.9k token
     prompt，prefill 2048 块逐 launch 22.3k tok/s（走图 22.3k，512 块 18.2k），48 步 decode
     图 11.14 ms/step、`--eager` 11.13 ms/step，三种设置文本逐字相同；`--chunk 4096` 报
-    "the manifest's `tokens` bound is 2048"（当时的 manifest）。kern-serve 同一 manifest：conc1
+    "the manifest's `tokens` bound is 2048"（当时的 manifest）。kaze-serve 同一 manifest：conc1
     completion 与之前逐字同，29.9k token 的 prompt 走 15 块 prefill 21.6k tok/s，日志里只有
     `decode` 捕图一次。同日 tray08，上界提到 8192 的 manifest（bdd2805）：5 块 23.5k tok/s
-    对 18 块 22.4k，文本逐字节同；kern-serve chunk=8192，29.9k token 24.0k tok/s。
+    对 18 块 22.4k，文本逐字节同；kaze-serve chunk=8192，29.9k token 24.0k tok/s。
   - 准入即预留：请求在准入时向 runtime 租下最坏情况 `prompt + max_tokens`
     的全部 KV 页（`Runtime::lease` → `Lease`，序列结束即 drop 归还），
     decode 永远不缺页、不抢占。超过单序列上限（最窄页表行长 × 页）→
@@ -111,7 +111,7 @@ fixture 的期望随之更新。更早的 #56260 仍在：DSV4/V4.1 历史 tool 
 
 ## 实测（GB300 单卡，Qwen3-4B，2026-09-01）
 
-- bs=1 `kern run` 不变：2.6 ms/step，输出逐字一致。
+- bs=1 `kaze run` 不变：2.6 ms/step，输出逐字一致。
 - `vllm bench serve --backend openai --dataset-name random --random-input-len
   1024 --random-output-len 128 --num-prompts 256 --max-concurrency 64
   --ignore-eos`：256/256 成功，**5138 tok/s 输出吞吐**（总 46k tok/s），TPOT
@@ -125,9 +125,9 @@ fixture 的期望随之更新。更早的 #56260 仍在：DSV4/V4.1 历史 tool 
 ## 投机解码（`--rows`，2026-09-03）
 
 ```bash
-target/release/kern-serve --manifest examples/qwen3-4b-dspark.json --kernels kernels \
+target/release/kaze-serve --manifest examples/qwen3-4b-dspark.json --kernels kernels \
     --weights weights/Qwen3-4B --weights weights/dspark-qwen3-4b-b7                  # 缺省取最宽：7 行的 round
-target/release/kern-serve --manifest examples/qwen3.8-27b-dflash2.json --kernels kernels-qwen38-dflash2 \
+target/release/kaze-serve --manifest examples/qwen3.8-27b-dflash2.json --kernels kernels-qwen38-dflash2 \
     --weights weights/Qwen3.8-27B --weights weights/Qwen3.8-27B-DFlash2 --rows 8     # 显式给；--rows 1 是 plain
 ```
 
@@ -153,26 +153,26 @@ target/release/kern-serve --manifest examples/qwen3.8-27b-dflash2.json --kernels
   的 prefill 尾部带 head + precompute，dflash2 本来如此）。
 - greedy only；每轮 verify 是 `rows·b` 行的 target 前向，b 大到算力瓶颈
   后一轮比一步贵，`--rows 1` 关掉。分段的 draft / verify program 不再存
-  在，逐轮 dump 用 `kern run --probe-dir`（按 label 后缀取 call 的输出）。
+  在，逐轮 dump 用 `kaze run --probe-dir`（按 label 后缀取 call 的输出）。
 
 **验证**（tray03 GB300，2026-09-03，docs 段落做 prompt、512 token、
 `ignore_eos`；stats 是 5 s 窗口的均值，取 running 最多的一条）：
 
-| | conc1 == `kern run` | conc32 吞吐 | conc32 接受率 | 2026-09-01 基线 |
+| | conc1 == `kaze run` | conc32 吞吐 | conc32 接受率 | 2026-09-01 基线 |
 |---|---|---|---|---|
 | qwen3-4b-dspark（rows 7，`--capacity 65536`） | 逐字同（683 tok/s，2.29 tok/step） | 5930 tok/s（32×512，含 prefill） | 3.02 tok/step、34%（running=22 的窗口） | conc32 5850 tok/s、19.2%（128 token） |
 | qwen3.8-27b-dflash2（rows 8） | 逐字同（114 tok/s，1.75 tok/step） | 1709 tok/s | 2.65 tok/step、24%（running=32） | conc32 1236 tok/s |
 
 512 token 的中文散文有几条掉进重复循环（一条 dspark conc1 接受 71%），
-接受率偏高是它们抬的；不塌就是门禁。conc1 与 `kern run` 的对照 prompt
-是英文 96 token（"In the summer of 1848…"），tok/s 是 `kern run` 的。
+接受率偏高是它们抬的；不塌就是门禁。conc1 与 `kaze run` 的对照 prompt
+是英文 96 token（"In the summer of 1848…"），tok/s 是 `kaze run` 的。
 v3 的分相路径（host 轮流调 draft / verify / precompute，dspark 8 行
 verify）：conc1 20.8% / conc32 19.2%，conc 1 / 8 / 32 ≈ 600 / 2560 / 5850
 tok/s，普通模式 353 / 2048 / 6800——交叉点在 bs 16–32，v4 没有重测。
 
 ## 前缀缓存（K1，2026-09-02）
 
-调度器持有一张 `Prefix` 表（kern-runtime，纯 host）：结束的序列留成 checkpoint，
+调度器持有一张 `Prefix` 表（kaze-runtime，纯 host）：结束的序列留成 checkpoint，
 新 prompt 从覆盖其真前缀的最长 checkpoint 起步（`Runtime::lease_from`），prefill
 只补剩下的。两种模型一套机制，差别只在"何时留"：
 
@@ -220,7 +220,7 @@ qwen3.8 重发同一 prompt 不命中（唯一的 checkpoint 比它长），输�
 分叉不是缓存的：同一 prompt 在 cold 服务上用 `--chunk 144`（末块同样是 15 个 token）
 全量 prefill，得到第三种续写——三种切块三种 attention 归约顺序，这个位置是 bf16
 近平局，与 `decode` / `decode_batch` 之间的分叉同类。
-host 侧回放见 roadmap K1 / K1b 行（`crates/kern-run/examples/agentx_replay.rs`）。
+host 侧回放见 roadmap K1 / K1b 行（`crates/kaze-run/examples/agentx_replay.rs`）。
 
 K1b（页与 slot 共用预算）后的门禁（2026-09-02）：上表两行的输出逐字不变；qwen3.8-27b 单卡
 预算 223.9 GiB = 9551 块 × 24 MiB，起步 4287 页 + 130 slot；200 个不同的短请求依次结束后
@@ -229,7 +229,7 @@ slot 长到 191（每个 checkpoint 拿一个，活跃请求再要就从空闲�
 这条门禁第一次跑就抓到一个 manifest 的 bug：`gen_qwen35.py` 把 `(seqs.max + 2) × 48 = 6240`
 当 vLLM conv kernel 的 `num_cache_lines` 写成字面量，kernel 用它做越界掩码，slot ≥ 130 的
 conv state 静默丢掉（短 prompt 单块 prefill 从零态起步看不出来，14k 的 prompt 第二块起就错）。
-按 slot 编号二分定位：页编号高没事、`kern run` 单序列没事，只有 kern-serve 里 slot ≥ 130
+按 slot 编号二分定位：页编号高没事、`kaze run` 单序列没事，只有 kaze-serve 里 slot ≥ 130
 的多块 prefill 出错。manifest 里不许再出现 slot 数：conv kernel 现在拿 i32 最大值，掩码永不生效。
 
 带状态模型的部分命中在算力上没有意义：state 快照之后的 token 必须整段重跑 forward
@@ -300,7 +300,7 @@ token 一边走 decode 步一边走 prefill chunk，核和累加顺序不同，�
 
 1M context / 每卡 256 seq 的 manifest 上，`stats` 报 `step_ms=7.73`，但 5 秒只跑完
 534 步（每步 9.36 ms）——每步丢了 1.6 ms，32k 的 manifest 上没有。pegainfer 的
-driver 每步调一次 `Scheduler::metrics()`，`KernScheduler::metrics` 读
+driver 每步调一次 `Scheduler::metrics()`，`KazeScheduler::metrics` 读
 `pages_used()` / `pages_total()`，而这两个数当时是把整条页状态数组扫一遍数出来的：
 扫描量正比于池子，池子正比于 context（`--capacity 32768` 1132 页/卡空档 0.06 ms，
 host 表 146k 页 0.13 ms，HBM 表 1.62M 页 0.91 ms，1M/256 seq 3.37M 页 1.64 ms）。
@@ -317,11 +317,11 @@ host 表 146k 页 0.13 ms，HBM 表 1.62M 页 0.91 ms，1M/256 seq 3.37M 页 1.6
 | rows 6，计数 | 518 | 9.42 | 9.65 | 0.23 | 274 |
 
 16 条 greedy conc1 的输出两种 rows 都与改前逐字节相同。记录在
-`bench_results/2026-09-11-kern-step-host-gap/`。
+`bench_results/2026-09-11-kaze-step-host-gap/`。
 
 ## 每步的拆分（2026-09-14，tray18）
 
-打点版 kern-serve（每 rank 三个 CUDA event：写输入前、graph 前、graph 后，加各 host 段的
+打点版 kaze-serve（每 rank 三个 CUDA event：写输入前、graph 前、graph 后，加各 host 段的
 `Instant`），1M/256-seq manifest，16 条 greedy conc1，每步均值（µs）：
 
 | | rows 1 | rows 6 | 32k manifest rows 1 |
@@ -342,7 +342,7 @@ page_table 是 256 × 8192 i32 = 8 MiB，每步每卡整块 DMA。改成只拷�
 > 2026-10-09 起一卡一进程（下一节）：`tray.rs` 删了，下面的组语义（行、owner、staging、run）原样搬进
 > `ranks.rs` 的 `Ranks`，进程模型与 launch 顺序以下一节为准。
 
-当时 `kern-serve --gpus 0,1,2,3` 一个进程驱四卡：`tray.rs` 持 n 个 `Runtime`，单线程
+当时 `kaze-serve --gpus 0,1,2,3` 一个进程驱四卡：`tray.rs` 持 n 个 `Runtime`，单线程
 按序驱动（graph launch 1–3 µs，一线程驱四卡与四线程等价，实测见 multi-gpu.md），每步
 所有 rank 跑同一个 program、同一组 var 值、同样的行数；manifest 的 `topology` 里 `tp`
 组是"一个 batch 的组"（连续的 rank），其余组（`ep`）跨全部 rank；跨机的 world
@@ -382,7 +382,7 @@ page_table 是 256 × 8192 i32 = 8 MiB，每步每卡整块 DMA。改成只拷�
   bind 按 rank 选行 / 列 / 张量（manifest.md"权重"）。
   `--capacity` / `--host-gib` / `--max-seqs` 都是 per rank。
 
-**t=1 smoke（2026-09-03，tray03 GPU 1，qwen3-4b，`--capacity 65536`）**：conc1 输出与 `kern run`
+**t=1 smoke（2026-09-03，tray03 GPU 1，qwen3-4b，`--capacity 65536`）**：conc1 输出与 `kaze run`
 逐字同；4 路并发两次跑结果一致、与单跑一致（prompt 0 的分歧是 `decode` / `decode_batch`
 两个核的近似平局，见 lessons）；prefix 命中三条路径——resident（8972 token 的 prompt 命中
 4576）、host 全量 wake（命中 8960 后 12 token prefill）、host 半量 wake（4589 的 prompt 命中
@@ -392,17 +392,17 @@ page_table 是 256 × 8192 i32 = 8 MiB，每步每卡整块 DMA。改成只拷�
 
 K3 在 tray 上的 span 实测（93 层 EP4 / EP4×TP4 的 E3 场景、每个 tp 组各一条 run，2026-09-03 – 09-04）
 量的是 decode 步里夹 prompt 行的 run；run 与 K3 的生成器、manifest 在 2026-10-12 一起迁出（K3 现在在
-[kern-k3-pp-prefill](https://github.com/pegainfer-project/kern-k3-pp-prefill)，走 chunk program），表格见 git 历史。
+[kaze-k3-pp-prefill](https://github.com/kaze-project/kaze-k3-pp-prefill)，走 chunk program），表格见 git 历史。
 
 **没测**（按 AGENTS.md 的门禁排队）：
-1. ~~t=1 qwen3.8-27b（有 slot 的路径）conc1 与 `kern run` 同，K1/K3 门禁数字不变~~（e2e 门禁一节，2026-09-14）；
+1. ~~t=1 qwen3.8-27b（有 slot 的路径）conc1 与 `kaze run` 同，K1/K3 门禁数字不变~~（e2e 门禁一节，2026-09-14）；
 2. owner-only 页在 t>1 下：mixed 行、prefix 命中（retire → lease_from）、park / wake 之后 warm == cold；
 3. 全成或全不成：某一卡 `--host-gib` 故意给小，park 整体退回、四卡 host 占用回到原值。
 
 ## 每卡一个进程（2026-10-09，tray03 4×GB300）
 
 多卡也是一卡一进程，外壳与流水线同一种：rank 0 是 head（`--gpu g --listen host:port`：HTTP、scheduler、
-**每个 rank 一个 `kern_pool::Pool`**），其余 rank 是 `--gpu g --head host:port --rank q`。`--gpus` 与
+**每个 rank 一个 `kaze_pool::Pool`**），其余 rank 是 `--gpu g --head host:port --rank q`。`--gpus` 与
 `tray.rs` 删了；rank 数是 manifest topology 里非 tp 组的大小（没有就是 tp 的大小，都没有就是 1）。
 
 - **head 记全部的账**。rank 连上 head 发 `Hello { rank, pages, slots, offer, pool }`：
@@ -425,7 +425,7 @@ K3 在 tray 上的 span 实测（93 层 EP4 / EP4×TP4 的 E3 场景、每个 tp
   任一成员 host 不够就整体退回 `Snapshot`。动了一处：lease 碰上 `Busy` 而有 park 还在路上时，现在先 `settle`
   等它落地再租，不再为腾地方多 park 一条。流水线的 flag 一并改成 `--listen` / `--head`。
 - **代价**：(1) host 权重每进程一份（DSv4.1 的 host 表 × rank 数的 DRAM）；(2) 没有 topology 的 manifest
-  不再在多卡上数据并行，要多卡就起多个 kern-serve；(3) 页表与 line 表每步以 JSON 过一次 TCP；(4) `zero_slot`
+  不再在多卡上数据并行，要多卡就起多个 kaze-serve；(3) 页表与 line 表每步以 JSON 过一次 TCP；(4) `zero_slot`
   的界放宽到 arena 的 `seq_slots`（哪个 slot 由 head 的池定）；(5) `Rising` 在 `awake` 之前 drop 不回滚（拷贝
   已在 rank 的队列上），scheduler 不这么做。
 
@@ -433,8 +433,8 @@ K3 在 tray 上的 span 实测（93 层 EP4 / EP4×TP4 的 E3 场景、每个 tp
 
 | 门 | 结果 |
 |---|---|
-| `cargo test -p kern-serve` | 17 + 4（`tests/ranks.rs`：一行全成或全不成且等在途的 slot；park 在拷贝落地前拿着页；任一成员 host 不够退回快照；每 rank 同 program 同 var、各自的行） |
-| qwen3-4b e2e（GPU 3，oracle 同卡） | 10 门全过：conc1 12/12 = `kern run`，命中 16,16,16,0 / 80,80,80,64，park_wake parks 17、wakes 4、host_hits 4，wake_room 1/1——与 09-14 表同 |
+| `cargo test -p kaze-serve` | 17 + 4（`tests/ranks.rs`：一行全成或全不成且等在途的 slot；park 在拷贝落地前拿着页；任一成员 host 不够退回快照；每 rank 同 program 同 var、各自的行） |
+| qwen3-4b e2e（GPU 3，oracle 同卡） | 10 门全过：conc1 12/12 = `kaze run`，命中 16,16,16,0 / 80,80,80,64，park_wake parks 17、wakes 4、host_hits 4，wake_room 1/1——与 09-14 表同 |
 | qwen3-4b-dspark e2e | 11 门全过：接受率 burst 24%（2.44 tok/轮）/ 串行 25.1%，rows1 4/4 |
 | K3 4 层 EP4×TP4 逐 token（逐步 golden 脚本，随 K3 迁出，四进程） | **35/40 exact、4 excused、1 wrong**（step 14，3.0 ULP 近平局）——与 09-04 单进程同数；四 rank 15 s 起来；40 步每步命中前 i−1 个 token，9 次从 host 层醒 |
 | K3 4 层 e2e（`k3-4l-ep4-tp4` / `k3-4l-ep4`，`--max-seqs 6 --chunk 8`，16 token） | 各 6 门全过：命中 0×4 / 38,35,37,31，12 并发全完成，park_wake parks 18、wakes 4、host_hits 4、12/12，wake_room 1/1；warm 对 cold 0/4 照旧只报（见 e2e 一节） |
@@ -443,12 +443,12 @@ K3 在 tray 上的 span 实测（93 层 EP4 / EP4×TP4 的 E3 场景、每个 tp
 **跨两台 tray（2026-10-09，tray08 + tray09，K3 pruned 93 层 `k3-ep8.json`，`--max-seqs 8 --chunk 64`）**：
 rank 只连 head（星形），rank 之间走 fabric handle，没有地址要发现，代码不用改；head 在 tray08 `--listen 0.0.0.0:p`，
 rank 1–7 `--head <tray08>:p`，8 进程 60 s 起来。每个 item 每个 rank 一行 `rank item`（issue / done 的墙钟 µs），head 一行
-`ranks step`（自己做完后等远端回答的时间），`kern_serve=debug` 打开。脚本与日志 `~/bench_results/2026-10-09-pd-agentx/k4k6/`。
+`ranks step`（自己做完后等远端回答的时间），`kaze_serve=debug` 打开。脚本与日志 `~/bench_results/2026-10-09-pd-agentx/k4k6/`。
 
 | 门 | 结果 |
 |---|---|
 | 同一份 manifest 两种 world 逐字节 | `k3_golden` EP4 单 tray 与 EP8 跨 tray 喂同一段 21 token：逐 token 与 span 18 两条路径，每步 logits 与全部 state 的 dump 逐字节相同（60 / 6 个文件） |
-| conc1 文本（8 条 prose，64 token） | EP8 跨 tray 三次重启逐 token 相同；对 EP4 单 tray（kern-serve）7/8 相同，第 5 条第 3 个 token 翻：参考三甲 16.09 / 15.98 / 15.94（< 1.5 bf16 ULP），两边各自跨重启、换 rank、换 slot 都稳定。[推断] 空闲 rank 的 pad 行也进 MoE，pad 数随 rank 数变，专家的行数随之变 |
+| conc1 文本（8 条 prose，64 token） | EP8 跨 tray 三次重启逐 token 相同；对 EP4 单 tray（kaze-serve）7/8 相同，第 5 条第 3 个 token 翻：参考三甲 16.09 / 15.98 / 15.94（< 1.5 bf16 ULP），两边各自跨重启、换 rank、换 slot 都稳定。[推断] 空闲 rank 的 pad 行也进 MoE，pad 数随 rank 数变，专家的行数随之变 |
 | decode ITL p50 conc 1 / 4 / 8 | EP8 跨 tray 30.1 / 31.2 / 31.2 ms，EP4 单 tray 30.8 / 31.4 / 33.5 ms |
 | 每步拆解（conc1 decode，789 步中位数） | 每 rank device 29.8–30.1 ms，head 等远端 0.10 ms（span 步 0.15）；同 tray 四个 rank 的 done 相差 5 µs；两台 tray 的时钟差 5.1 ms（只是钟差，不是线上时间） |
 
@@ -469,7 +469,7 @@ tp 组当成**一个复制的 batch** 来排（`ranks.rs` 模块文档"Replicate
 - `Ranks::adopt` 同 `lease`，但不排 `Act::Zero`：slot 由 push 整片写入，Zero 晚于 push 落地会把它清掉。
   两种模式都能用。
 
-门禁：`cargo test -p kern-serve --test ranks` 6/6，其中性质测试在 (w ∈ {1,2,4,8}, 组数 1–2, 行数, 长度) 上随机跑
+门禁：`cargo test -p kaze-serve --test ranks` 6/6，其中性质测试在 (w ∈ {1,2,4,8}, 组数 1–2, 行数, 长度) 上随机跑
 400 例：每个位置恰好一个成员写进它自己 lease 的 slot、其余成员只写进 pad 页、各成员本地长度之和 = L、
 各成员 token 行序相同、各成员页表 / line 表都取自己的 lease、Answer 从组首成员读。
 
@@ -507,17 +507,17 @@ P = 262144 的 PP8 切分（`--chunk 8192 --max-seqs 128`，带 `--decode`），
 
 ## e2e 门禁（`tools/e2e`，2026-09-14，tray06 / tray07 / tray09，各 4×GB300）
 
-`python3 tools/e2e/e2e.py` 把一份 kern.toml 的每个 target 过同一组场景（表在 `tools/e2e/README.md`）：
-`kern test`、conc1 对 `kern run`、重复命中、turn2（prompt + 答案 + 追问，发 id）warm 对 `kern run` 与对冷
+`python3 tools/e2e/e2e.py` 把一份 kaze.toml 的每个 target 过同一组场景（表在 `tools/e2e/README.md`）：
+`kaze test`、conc1 对 `kaze run`、重复命中、turn2（prompt + 答案 + 追问，发 id）warm 对 `kaze run` 与对冷
 server、12 条并发、流式中途挂断、小池子 + `--host-gib 2` 的 park / wake、刚好装一条 turn2 的池子上的 wake
 （`wake_room`）、`--max-seqs 2` 起的 slot 增长、
-投机 manifest 的 `--rows 1`。字节一致是门；单 rank target 的分歧再拿 `kern run --prompt-ids <分歧前的
+投机 manifest 的 `--rows 1`。字节一致是门；单 rank target 的分歧再拿 `kaze run --prompt-ids <分歧前的
 上下文> --rows 1 --probe-dir` 倒那一步的 logits，两个 token 都在 top-1 的 4 个 bf16 ULP 内才放过。
 每次 64 个 greedy token（K3 4 层 16 个）。结果与日志：`~/bench_results/2026-09-14-e2e-gate/`。
 
-| target（tray） | rank / rows / checkpoint | conc1 = `kern run` | 命中：重复 / turn2 | warm = `kern run` / = 冷 | 12 并发 · 接受率 | park / wake（小池子） | slot 增长（`--max-seqs 2`） | `--rows 1` = `kern run` |
+| target（tray） | rank / rows / checkpoint | conc1 = `kaze run` | 命中：重复 / turn2 | warm = `kaze run` / = 冷 | 12 并发 · 接受率 | park / wake（小池子） | slot 增长（`--max-seqs 2`） | `--rows 1` = `kaze run` |
 |---|---|---|---|---|---|---|---|---|
-| qwen3-4b（tray06） | 1 / 1 / 每页 | 12/12（`kern test` 位一致） | 16,16,16,0 / 80,80,80,64 | 2/4 + 2 近平局 / 同 | 12/12 · — | parks 16、wakes 5、host_hits 5，答案 11/12 + 1 近平局 | — | — |
+| qwen3-4b（tray06） | 1 / 1 / 每页 | 12/12（`kaze test` 位一致） | 16,16,16,0 / 80,80,80,64 | 2/4 + 2 近平局 / 同 | 12/12 · — | parks 16、wakes 5、host_hits 5，答案 11/12 + 1 近平局 | — | — |
 | qwen3-4b-dspark（tray06） | 1 / 7 / 每页 | 12/12 | 同上 | 1/4 + 3 近平局 / 同 | 12/12 · 24%（2.47 tok/步） | parks 14、wakes 5 | — | 4/4 |
 | qwen3.8-27b（tray06） | 1 / 1 / 请求结束 | 12/12 | 0×4 / 87,83,87,79 | 4/4 / 4/4 | 12/12 · — | parks 19、wakes 4、host_hits 4，12/12 与 4/4 | remaps 15，slot 5 → 20，12/12 与 turn2 4/4 | — |
 | qwen3.8-27b-dflash2（tray06） | 1 / 8 / 请求结束 | 12/12 | 0×4 / 87,84,88,0（6 个 `not kept`） | 4/4 / 4/4 | 12/12 · 20%（2.37） | parks 15、wakes 4、host_hits 3 | remaps 9，5 → 14 | 4/4 |
@@ -535,8 +535,8 @@ K3 4 层 4 s（`--capacity 262144`）。
 
 过程中改了三处，都是 e2e 写不顺才发现的：
 
-- **kern run 只吃文本**：turn2 按文本发，DSv4.1 上答案文本切回去的 id 与生成的 id 不同（4 条里 3 条命中
-  0）——不是 cache 的错，是 client 造的 prompt 变了。turn2 改发 id，`kern run --prompt-ids` 让 oracle 跑
+- **kaze run 只吃文本**：turn2 按文本发，DSv4.1 上答案文本切回去的 id 与生成的 id 不同（4 条里 3 条命中
+  0）——不是 cache 的错，是 client 造的 prompt 变了。turn2 改发 id，`kaze run --prompt-ids` 让 oracle 跑
   server 跑过的那串。
 - **投机轮多算的 checkpoint**：一轮接受的 token 可以越过 `max_tokens` 或 stop（`emit` 截断，state 里已经
   有了），请求结束的快照就以这串多出来的 token 为键——下一轮永远发不出这个前缀，快照白占一个 slot 到被
@@ -548,17 +548,17 @@ K3 4 层 4 s（`--capacity 262144`）。
 近平局的判法也改了一版：投机 manifest 的第 k 步是另一串（`--rows 1` 的 run 在更早的平局上已经分岔），
 拿它的 logits 判分歧是错的；要用"prompt + 分歧前双方一致的 token"作 prompt 单独跑一步。
 
-没有 oracle 的 tray target（EP4 没有 `kern run`），换了数值路径的一致性只报不门：K3 4 层 pruned
+没有 oracle 的 tray target（EP4 没有 `kaze run`），换了数值路径的一致性只报不门：K3 4 层 pruned
 checkpoint 近乎平局遍地（12 条并发只有 1 条与 conc1 同、warm 对 cold 0/4 在第 0–1 个 token 就分），
 同一条路的（重复、abort 后）4/4、1/1 一致照门。K3 4 层用默认预算：256 GiB 切成 131 079 个 2 MiB 块
 （页 64 token × 4 层太小，块取最小对象的一半），每 rank map 40–60 s，一次在 rank 3 的 `cuMemSetAccess`
 OOM——块大小该随预算长，先记着，e2e 里 K3 显式 `--capacity 262144`。
 
-"没测"清单的第 1 条（t=1 qwen3.8-27b conc1 对 `kern run`、K1/K3 门禁）由这一节覆盖；2、3（t>1 的
+"没测"清单的第 1 条（t=1 qwen3.8-27b conc1 对 `kaze run`、K1/K3 门禁）由这一节覆盖；2、3（t>1 的
 owner-only 页、park 的全成或全不成）仍没测。
 
 2026-10-12（tray03，4×GB300）去掉 span、prompt 只走 chunk program、K3 迁出之后重跑 qwen3-4b /
-qwen3-4b-dspark / qwen3.8-27b：10 + 11 + 9 门全过（`kern test` PASS，conc1 12/12 与 `kern run` 同，dspark 接受率
+qwen3-4b-dspark / qwen3.8-27b：10 + 11 + 9 门全过（`kaze test` PASS，conc1 12/12 与 `kaze run` 同，dspark 接受率
 并发 24% 对串行 24.9%，`--rows 1` 4/4，分歧都是有 logits 证据的近平局）；结果在
 `~/bench_results/2026-10-12-drop-span-e2e/`。
 
@@ -568,16 +568,16 @@ qwen3-4b-dspark / qwen3.8-27b：10 + 11 + 9 门全过（`kern test` PASS，conc1
 manifest：整数 kernel，每个 token 槽开头存 64 个位置相关的 mark、其余到槽尾每个字都是
 头部的函数，下一个 token 由序列所有位置的头字按位置旋转后的和决定（有 line 的再加上
 line 的折叠，line 的尾部同样是折叠值的函数）；尾部哪个字对不上就把和毒掉，页序换了和
-也变。Python 参考（`tools/toy/model.py`）逐 token 精确，只算头字。kern-serve、kern-pool、
+也变。Python 参考（`tools/toy/model.py`）逐 token 精确，只算头字。kaze-serve、kaze-pool、
 runtime 走的是同一条路——它们本来就不认识模型。
 
 ```
-python3 tools/e2e/e2e.py --config target/toy/kern.toml --reference tools/toy/model.py --gpus 0,1
+python3 tools/e2e/e2e.py --config target/toy/kaze.toml --reference tools/toy/model.py --gpus 0,1
 ```
 
 把同一组场景过一遍，每个门都精确，包括真模型上只能"报不门"的：并发 12 条对 conc1、warm 对
-cold、醒来的对 cold；第二张卡上 `kern run` 自己也被 reference 门住（`run_equals_reference`），
-五种形状的每个 kernel 都过 `kern test` 的 A/B（256 对 128 线程块的两个 cubin）。
+cold、醒来的对 cold；第二张卡上 `kaze run` 自己也被 reference 门住（`run_equals_reference`），
+五种形状的每个 kernel 都过 `kaze test` 的 A/B（256 对 128 线程块的两个 cubin）。
 
 | target | 形状 | 命中：重复 / turn2 | park / wake / host_hit | slot 增长 | 投机 |
 |---|---|---|---|---|---|
@@ -612,9 +612,9 @@ toy 抓到的几条：
   `--capacity 2832`（177 页 × 64 KiB）变成了整整一个块的 1023 页——`--capacity <tokens>` 的契约破了，
   小池子什么都不 park。真模型的页都比 64 MiB 大得多，e2e 看不见；toy 的 4 KiB/token 一跑就翻。
   `Pool::new` 现在拿到要的 token 数，页数以它为上限，块的尾巴空着。
-- `kern run` 与 kern-serve 对"权重是文件时 tokenizer / eos 在哪"的规则不一致，master 同日已统一
-  （`kern_run::checkpoint_dir`）。
-- toy-big 加上 `-ref` 之后 `kern test` 炸在 `position past the lease`：perf 的 prefill 扫描点取到
+- `kaze run` 与 kaze-serve 对"权重是文件时 tokenizer / eos 在哪"的规则不一致，master 同日已统一
+  （`kaze_run::checkpoint_dir`）。
+- toy-big 加上 `-ref` 之后 `kaze test` 炸在 `position past the lease`：perf 的 prefill 扫描点取到
   manifest 的 `tokens.max`（8192），租约只有 `--capacity` 的 4096 个位置；真模型的 `tokens.max`
   从没超过 4096。扫描点现在以租约为界。
 - wake ↔ park 活锁（DSv4.1 EP4 的 host 会话先撞到，toy-stateful 上 `wake_room` 场景 30 秒复现，
@@ -622,21 +622,21 @@ toy 抓到的几条：
   一次醒进请求自己的租约（`pool.md`、lessons.md）。同一场景顺手抓到第二条：`max_request_tokens`
   没减 pad 那一页，恰好占满池子的请求既不被拒也永远坐不下；`Ranks::max_seq_tokens` 现在以 pad
   之外的页为界，超过的在租之前就按 ContextLength 拒。
-- kern-pool 两处（评审读出、集成测试复现）：`Prefix::evict` park 成功那条路把"为腾地方丢掉的
+- kaze-pool 两处（评审读出、集成测试复现）：`Prefix::evict` park 成功那条路把"为腾地方丢掉的
   parked 条目数"扔了，scheduler 的 `host_evictions` 少计；`lookup` 给一条一页都没共享到的旁路
   候选盖时间戳，一次什么都没命中的查询把最冷的条目变热、淘汰错人。
 
 toy 不测 kernel 数值和性能。多 rank 的 toy 只有 DCP 一种：
 
 `toy-dcp`（2026-10-09，tray07 GPU 2,3）：同一个整数函数，页按位置发给 `tp` 组、16 头的 line 按头切，
-各成员的部分和经 `nccl_allgather_i32` 收齐后按 u64 相加，走 kern-serve 的复制组（每卡一个进程，
+各成员的部分和经 `nccl_allgather_i32` 收齐后按 u64 相加，走 kaze-serve 的复制组（每卡一个进程，
 decode 图里带 NCCL）。e2e 的 oracle 是单卡 twin（`toy-dcp-twin`，同一个函数的 w = 1 版本）的
-`kern run`；twin 的 91 条答案先和 `model.py` 对过（91/91，309 s，每条约 3.4 s 一个进程），它自己
+`kaze run`；twin 的 91 条答案先和 `model.py` 对过（91/91，309 s，每条约 3.4 s 一个进程），它自己
 那套 toy 场景 12 门全过。w = 2 的 8 门全部逐 token 相同：conc1 12/12、short（L = 1..3，
 max_tokens 1/2/64）9/9、pages（组页边界前后、十二页、比 chunk 长）6/6、concurrent 12/12、
 many_rows 64/64、kept_nothing（cached 全 0）4/4、abort。结果：`~/bench_results/2026-10-09-pd-agentx/results/k7/w2-r3`。
 同一轮抓到两条：默认池把设备只留 1 GiB，NCCL communicator 装不下（join 时 `ncclUnhandledCudaError`），
-dealt 会话因此显式 `--capacity 262144`（默认池该给 NCCL 留地方，还没改）；`kern run` 首 token 就是 eos 时
+dealt 会话因此显式 `--capacity 262144`（默认池该给 NCCL 留地方，还没改）；`kaze run` 首 token 就是 eos 时
 不打 `generated ids`，e2e 当成失败（已修）。
 
 `toy-dcp8`（同日，tray03 GPU 0–3 + tray10 GPU 0–3，rank 0 在 tray03，tray10 的四个 rank 经 ssh 起）：
@@ -648,7 +648,7 @@ docker0 / usb0，bootstrap 的网卡要钉 `NCCL_SOCKET_IFNAME=bond0.225`（e2e 
 
 ## 流水线（prefill-only PP v1，2026-10-07，tray07 GB300）
 
-一段一个进程：`kern cut` 切出的 stage 0 是 head（`--listen host:port`：HTTP、scheduler、唯一的
+一段一个进程：`kaze cut` 切出的 stage 0 是 head（`--listen host:port`：HTTP、scheduler、唯一的
 `Pool`），其余段 `--head host:port`（2026-10-09 之前叫 `--pp-listen` / `--pp-head`）。握手：每段连上 head 发 `Hello { stage, cut, pages, port, arrivals }`
 （`arrivals` = 本段 host 不填的 input / inout，即上一段要拷进来的，export handle 的 hex；`port` 是上一段
 连本段的端口），head 收齐 S−1 个、按最少的页数装自己的池，回 `Table { pages, next }`（下一段的地址
@@ -672,14 +672,14 @@ item）。mark 也不走 driver：设备在 mark 处用一个 kernel 把序号�
 `done_us`（墙钟）。host 上谁也不为它停：段的周期 = 相邻 done 之差；按 item 号把各段的行拼起来，段 s 开始
 item k = max(本段 issue k、本段 done k−1、上游 done k)，于是每段每 item 的空等与占用都有了
 （`tools/pp_timeline.py`，带 `--gantt`；跨 tray 的段用 `--skew` 扣两台机器的时钟差）。占用里含等下游取走的
-时间，要拆出纯计算就拿该段单独跑这个形状的时间（`kern bench` 段 manifest）去比。
+时间，要拆出纯计算就拿该段单独跑这个形状的时间（`kaze bench` 段 manifest）去比。
 设备上的 fault 在该 item 的 mark 上冒出来，进程退出。下表的 busy / wait 列是当时
 设备上 globaltimer 打点量的（`clock` fill，已删：它让输出不再是 forward 的纯函数）。
 
 门禁（qwen3-4b，切在 `l18.qkv_proj` 前，2 段）：
 - 只切不分进程：`pp_chain` 各段依次跑 vs 整份，7 条 prompt（1–2049 token），chunk 512 × 8 步、
   chunk 64 × 16 步（2049 token 32 个 chunk），每步 logits 与 token **逐位同**。
-- 两进程 serve：7 条 gate prompt 首 token 与单卡 kern-serve 全同；杀末段 → head 立即退出；冻住末段
+- 两进程 serve：7 条 gate prompt 首 token 与单卡 kaze-serve 全同；杀末段 → head 立即退出；冻住末段
   （SIGSTOP）→ head 60 s 后退出（等"取走"超时），恢复的末段随后退出。
 
 扫描（chunk 512，`--max-seqs 16`，每格 conc1 4 条 / conc4 16 条不同 prompt；TTFT = max_tokens=1 的
@@ -702,9 +702,9 @@ item k = max(本段 issue k、本段 done k−1、上游 done k)，于是每段�
 
 单请求内 chunk 之间就流水起来（stage 0 算第 k+1 块时 stage 1 算第 k 块），所以长 prompt conc1 也
 接近 2×；1 块的 prompt 没有可重叠的东西，略慢（邮箱 + 两段 launch）。KV 每层一个 state 之后（同日，
-`examples/qwen3-4b.json` 重生成，`kern test qwen3-4b` 位一致、`kern run` 文本同），每段只带自己的
+`examples/qwen3-4b.json` 重生成，`kaze test qwen3-4b` 位一致、`kaze run` 文本同），每段只带自己的
 18 层：不给 `--capacity` 时每段 122,993 → 245,760 页（2.0×）；切点、gate、扫描数字与上表一致
-（`~/bench_results/2026-10-07-kern-pp-v1/perlayer/`）。v1 的限制：只认纯 paged 的 manifest；
+（`~/bench_results/2026-10-07-kaze-pp-v1/perlayer/`）。v1 的限制：只认纯 paged 的 manifest；
 chunk program 自己吐 token 的模型拒切；上游那份 box 是不用的占位。
 
 传输搬到外壳之后（2026-10-08，`~/bench_results/2026-10-08-pp-inout/`）：门禁同上（tray08：8 条 gate
@@ -757,7 +757,7 @@ and slot IDs; all stages allocate the same slot capacity through `slots_for`.
 Cached checkpoints and running requests share that capacity.
 
 stats 行报 `resident_hits` / `resident_hit_tokens` / `checkpoints` / `evictions`，命中也作为请求的 cached
-tokens 回给客户端。门禁（qwen3-4b 切在 218，chunk 512，与单卡 kern-serve 冷跑比首 token）：`--capacity
+tokens 回给客户端。门禁（qwen3-4b 切在 218，chunk 512，与单卡 kaze-serve 冷跑比首 token）：`--capacity
 65536` 15/15 同——7 条 gate prompt 冷跑；1500 / 2049 两条再发命中 1488 / 2048；四个第二轮（1500+200、
 300+213、12+40、60+40）命中 1500 / 300 / 12 / 60，对照单卡冷跑。`--capacity 4096`（256 页，一条 2049
 占 129 页）9/9 同，7 次淘汰、一次 2048 命中。对照组：把段上的拷贝去掉，12+40 那条首 token 变了（14/15），
@@ -856,7 +856,7 @@ c128 89.9%。另试过"被续上的旧轮直接丢、只 park 最新一轮"：c1
 一个 manifest 只有一个"喂多少行算多少行"的程序、没有按固定行数 step 的程序，就是 prefill tier（`dp::fits`），
 走 `dp.rs` 而不是组调度器：**每个 rank 一个 `Pool` 和一个 `Prefix`**，每步每个 rank 用 `pack` 把自己的
 常驻 prompt 打成一个 varlen 调用（行上限 = manifest 的 `rows.max`，序列上限 = `--max-seqs`），各 rank 各自的
-vars 走 `kern_run::fills`，四个 item 一次 `Executors::run`；没活的 rank 喂一行 `valid = 0` 的 pad。组调度器
+vars 走 `kaze_run::fills`，四个 item 一次 `Executors::run`；没活的 rank 喂一行 `valid = 0` 的 pad。组调度器
 给同一步的每个 rank 等长的 cu_seqlens，所以 EP4 之前是一个 rank 干活三个 pad；MegaMoE 跨 rank 只要求同一程序、
 同一 token 上界、每层一次 launch，每个 rank 的 block M 和 `tokens` 可以不同。
 
@@ -867,7 +867,7 @@ vars 走 `kern_run::fills`，四个 item 一次 `Executors::run`；没活的 ran
 的跑里 256 条有 66 条被按 406k–544k 的"上限"拒掉，vllm-bench 还把 stream 里的 `finish_reason=error` 算成功）。
 
 DeepSeek V4.1 Flash prefill manifest（`--prefill-only --capacity 32768 --max-seqs 56 --context 1048576
---engram device`，`kern bench` 单卡 32768 行 381.6 ms），DP4/EP4，vllm-bench 随机 token id、输出 1 个 token：
+--engram device`，`kaze bench` 单卡 32768 行 381.6 ms），DP4/EP4，vllm-bench 随机 token id、输出 1 个 token：
 
 | 负载 | 客户端 tok/s | TTFT mean / median / p99 | server |
 |---|---:|---|---|
@@ -879,7 +879,7 @@ DeepSeek V4.1 Flash prefill manifest（`--prefill-only --capacity 32768 --max-se
 | c1, 32k × 8 | 75.1k | 435 ms | 一个 rank 一步 395 ms + ~40 ms 线上 |
 | c512, 1k × 4096 | 238.2k | 2.1 / 2.0 / 4.1 s | 每 rank 只跑 24 条：slot 吃掉了页，见下 |
 
-332k rows/s = 4 × 32768 / 0.395 s：serving 外壳比 `kern bench` 的单卡 step 多 14 ms。12 条 700–20000 token 的
+332k rows/s = 4 × 32768 / 0.395 s：serving 外壳比 `kaze bench` 的单卡 step 多 14 ms。12 条 700–20000 token 的
 prompt 单独跑和打包跑首 token 12/12 一致；前缀命中 `cached_tokens` = 保留的整条长度，首 token 不变，TTFT 300 → 32 ms。
 
 **slot 对页**：这个 manifest 每个 sequence slot 0.70 GiB（43 个 sliding window + compressor，按 `--context`
@@ -908,7 +908,7 @@ device 没命中的部分先探池、再取回，取回的前缀在 device 池�
 | `--pool-cooldown` | 30 s | client 报错后多久内每个 act 直接失败 |
 
 部署：每 tray 一个独立的持段进程（Mooncake 自己的 client，`global_segment_size` 给 DRAM 大小），
-kern 的进程贡献 0 字节。原因是 client 退出时它的段整体消失，kern 重启不能带走池的一份。
+kaze 的进程贡献 0 字节。原因是 client 退出时它的段整体消失，kaze 重启不能带走池的一份。
 
 client 三个 worker 线程：探测一队，get 一队，put 与 mark 一队。探测不排在别人半秒的 get 后面；
 get 串行让一次 get 独占网卡，10 秒租约从元数据请求起算。worker 只轮询 `Runtime::mark` 的 pinned
@@ -934,7 +934,7 @@ stats 行多了 `pool_probes` / `pool_hits` / `pool_fetched` / `pool_fetched_tok
 
 运维两条：HTTP metadata server 会留着被杀进程的 `rpc_meta/<hostname>`，同名新进程进不去（"Duplicate rpc_meta
 key"），`--pool-metadata` 用缺省 `P2PHANDSHAKE`；被杀的 holder 的段名仍挂在 master 上，同名重挂是 no-op、池 0
-字节、每次 put 被拒（master 日志 "insufficient space"），holder 要换端口重挂。被拒的 batch kern-serve 以 debug
+字节、每次 put 被拒（master 日志 "insufficient space"），holder 要换端口重挂。被拒的 batch kaze-serve 以 debug
 记一行 `pool refused`，原因看 master 日志。
 
 **2026-10-27 DSV4.1 Flash DP+EP4 通过（同目录）**：tray17 与 tray07 各一个 prefill tier（`dp.rs`，一卡一进程），
@@ -971,11 +971,11 @@ cooldown 一过命中恢复（重启后 33 s 内），全程 TTFT p50 / p90 / p9
 
 **K3 PP8 过池（2026-10-27 晚，`~/bench_results/2026-10-27-k3-pp8-pooled-1p1d`）**：full K3 bf16 KV，P = PP8（tray07+17，
 chunk 8192，`--max-seqs 128 --seq-slots 256`），D = TP8 一个 tier（tray01+02，生成器 `k3_mla_absorb_mma` 上限 64 行，
-所以一个 D 只坐 64 个序列，1P1D 而非 1P2D），P、D 都从 kern-k3-pp-prefill `2d41c94` 一个生成器出（10-20 的 sglang 布局 P
+所以一个 D 只坐 64 个序列，1P1D 而非 1P2D），P、D 都从 kaze-k3-pp-prefill `2d41c94` 一个生成器出（10-20 的 sglang 布局 P
 的 state 叫 `conv.l*/ssm.l*`，和 D 的 `kda.*` 对不上，head 会拒绝）；master tray03，六个 tray 共 3.12 TB DRAM holder。
 AgentX c48 600 s：0 失败，命中 87%（device 73.8M token，池 0.3M——单个 P 自己的 device 就够，池在这里只写不读），
 去掉前 120 s 的 TTFT p50 / p90 1356 / 4471 ms（10-11 带 host tier 的 1P2D c64：1600 / 2970），D step 38 ms；
-gsm8k 5-shot c64：0.9666 / 0.9674 ± 0.0049（10-11 kern-serve bf16 0.9682，10-19 SGLang P + kern D 0.9712，一个标准误内）。
+gsm8k 5-shot c64：0.9666 / 0.9674 ± 0.0049（10-11 kaze-serve bf16 0.9682，10-19 SGLang P + kaze D 0.9712，一个标准误内）。
 `--seq-slots` 原来只对 DP tier 生效，pipeline 的 head 和 stage 一直是 `max_seqs + 1`，K3 c64 时 129 / 130 个 slot 占满、
 40–57 个 prompt 排在准入外（TTFT p50 24 s）；已改成 head 和每个 stage 都按它配（`68e1402`）。
 
@@ -1010,8 +1010,8 @@ c96 命中掉到 53%）；c48 起 req/s 就平在 3.15，再加 lane 只是排�
 
 修之前：池专用快照只用空 slot，device 条目两分钟内占满 257 个 slot，之后 `pool_snapshots=0`、`pool_puts=0`，一个会话的 device 条目
 一被淘汰下一轮就整段重算（172k 的 prompt 命中 0）；改成像 keep 一样淘汰 device 条目腾地方（`pp/cache.rs`）。同一批 token 上 vLLM
-nightly（TP8 EP8，prefix caching 64 token 匹配单位、MooncakeStoreConnector）94.1%：续写时它总停在 prompt 末尾前 64 token（kern 多
-1156 条），在更早的 prompt 中间分叉时它每 1536 token 有一份 state、kern 每 33,920（vLLM 多 50 条）。grid 消融（expect）：1536 /
+nightly（TP8 EP8，prefix caching 64 token 匹配单位、MooncakeStoreConnector）94.1%：续写时它总停在 prompt 末尾前 64 token（kaze 多
+1156 条），在更早的 prompt 中间分叉时它每 1536 token 有一份 state、kaze 每 33,920（vLLM 多 50 条）。grid 消融（expect）：1536 /
 8192 / 16960 / 33920 / 67840 → 94.5 / 94.4 / 94.3 / 94.0 / 93.8%，现在的 grid 比每 1536 一份多算 141M 里的 0.8M，池里的 state 少 22 倍。
 
 剩下的差额三类，"其他"为 0：
@@ -1065,9 +1065,9 @@ TTFT p50 仍有 1.94 s。`--pp-spread` / `--pp-floor`：下一个 item 的行数
 吞吐只涨 3.8%：一条 lane 一轮 ~10 s E2E 加 ~19 s trace 空档，省下的一秒只是一轮的零头。长冷 prompt 的尾部变差：别人在时它被
 切成 2–4k 行的 item，每个都付一次权重读。
 
-**2026-10-27 window state 修掉之后（`~/bench_results/2026-10-27-dsv41-window-work`）**：#100 的根因在 kern-dsv41-flash
+**2026-10-27 window state 修掉之后（`~/bench_results/2026-10-27-dsv41-window-work`）**：#100 的根因在 kaze-dsv41-flash
 的生成器——window state 声明成 `128 + max_tokens` 行的环，只为一步内的行不踩这一步还在读的槽；改成 state 只留 256 个位置、
-一步的 K/V 进 `window.work` 工作区（kern-dsv41-flash `340cf28`），每序列 712 MiB → 5.5 MiB，paged 页 181k → 553k，同路径
+一步的 K/V 进 `window.work` 工作区（kaze-dsv41-flash `340cf28`），每序列 712 MiB → 5.5 MiB，paged 页 181k → 553k，同路径
 48/48 轮一致。单 tier 带池 AgentX c32 300 s：TTFT p50 627 → 297 ms，每个 put 13 MB、池动作 39 → 4.4 ms。
 
 顺着查到 DP 层 device 从不命中的真正原因：下一轮的渲染在 `history_tokens`（assistant 标记前）之后就和上一轮不同，而 device
@@ -1132,28 +1132,28 @@ own (the head's HTTP port is infront's); without it the rank still traces and re
 
 | Endpoint | Answer |
 |---|---|
-| `GET /kern/metrics` | the four series below, Prometheus text format |
-| `POST /kern/trace/rotate` | closes the file pair being written; `{"closed": [paths]}`, 404 without `--trace-dir` |
+| `GET /kaze/metrics` | the four series below, Prometheus text format |
+| `POST /kaze/trace/rotate` | closes the file pair being written; `{"closed": [paths]}`, 404 without `--trace-dir` |
 
 **Metrics.** Low enough in cardinality to keep for months: no op, call or kernel name is a label, those
 are what the files are for.
 
 | Series | Labels | Meaning |
 |---|---|---|
-| `kern_device_seconds_total` | `rank`, `class` = `compute` / `comm` / `idle` | the device's wall clock, split |
-| `kern_step_compute_seconds_total` | `rank`, `program`, `shape`, `kv` | time a step's compute kernels cover |
-| `kern_steps_total` | `rank`, `program`, `shape`, `kv` | steps run |
-| `kern_trace_dropped_records_total` | `rank` | kernel records the counters miss |
+| `kaze_device_seconds_total` | `rank`, `class` = `compute` / `comm` / `idle` | the device's wall clock, split |
+| `kaze_step_compute_seconds_total` | `rank`, `program`, `shape`, `kv` | time a step's compute kernels cover |
+| `kaze_steps_total` | `rank`, `program`, `shape`, `kv` | steps run |
+| `kaze_trace_dropped_records_total` | `rank` | kernel records the counters miss |
 
 `comm` is a call that reads a peer buffer or runs an `extern:nccl_*` collective, waiting for the peers
 included, so a slow rank shows as compute on itself and comm on the others; where compute and comm
 kernels overlap the time is compute. `idle` is the clock no kernel covers, settled 2 s behind CUPTI's
 clock so the kernels that ran inside it have arrived; a kernel that arrives after its time was settled
-is counted in `kern_trace_dropped_records_total`, beside the records CUPTI itself dropped. `shape` is a
+is counted in `kaze_trace_dropped_records_total`, beside the records CUPTI itself dropped. `shape` is a
 graph program's var values (its graph key, `seqs=8`) or an eager program's rounded up to a power of
 two (`tokens<=32768`); `kv` is the step's `seq_len` fill summed and rounded up to a power of two
 (`<=64k`, `<=1M`; empty when the caller wrote none), since a step that reads more context costs more
-without anything being wrong. `kern_step_compute_seconds_total / kern_steps_total` per label set is a
+without anything being wrong. `kaze_step_compute_seconds_total / kaze_steps_total` per label set is a
 step's cost for the same work, comparable across ranks and days.
 
 **Files.** `--trace-dir <dir>` writes, per rank, a pair per quarter hour of UTC wall clock:
@@ -1166,7 +1166,7 @@ step's cost for the same work, comparable across ranks and days.
 
 named by the UTC time the pair was opened (its first write in that quarter); the counters file joins
 the pair on the quarter's first samples and closes with it. A pair is written as
-`*.parquet.part` and renamed when it closes, at the next quarter hour, on `POST /kern/trace/rotate`,
+`*.parquet.part` and renamed when it closes, at the next quarter hour, on `POST /kaze/trace/rotate`,
 or when the process ends: returning from serving, or exiting because its group is gone, it writes the
 last collect (`trace::finish`) and closes the pair, giving that at most 3 s, so a reader that globs
 `*.parquet` finds only whole files and a rank's last seconds are among them. A process killed by a
@@ -1211,17 +1211,17 @@ A sample is the whole device: a step's or call's counters are the samples inside
 `start_ns` within one rank's files (a call shorter than a window is read off many steps).
 
 Timestamps are CUPTI's clock moved by the offset to the wall clock sampled when the pair was opened,
-so ranks, files and logs share one time axis. Each file's key-value metadata: `kern.rank`,
-`kern.model`, `kern.manifest_sha256` (of the manifest JSON as read), `kern.version` (the binary's),
-`kern.clock_offset_ns`, `kern.hes` (whether the GPU stamped the kernels; `false` means CUPTI fell back
-to its software timestamps) and `kern.dropped_records` (kernel records CUPTI lost since the process
+so ranks, files and logs share one time axis. Each file's key-value metadata: `kaze.rank`,
+`kaze.model`, `kaze.manifest_sha256` (of the manifest JSON as read), `kaze.version` (the binary's),
+`kaze.clock_offset_ns`, `kaze.hes` (whether the GPU stamped the kernels; `false` means CUPTI fell back
+to its software timestamps) and `kaze.dropped_records` (kernel records CUPTI lost since the process
 began tracing, as of the file's close, so the difference between two files is what the later one
 misses). zstd level 3, dictionaries for the strings, delta encoding for the integer columns.
 
-A manifest hosted in another engine writes the same files with `KERN_TRACE_DIR`
+A manifest hosted in another engine writes the same files with `KAZE_TRACE_DIR`
 ([sglang.md](sglang.md), "Tracing"); there the files are the only place the last two are said.
 
-`kern workload` reads the steps files back into the workload `kern bench` prices, one sweep per
+`kaze workload` reads the steps files back into the workload `kaze bench` prices, one sweep per
 label set ([bench.md](bench.md), "A workload from a served trace").
 
 **Measured** (2026-11-04, one GB300 tray, 4 GPUs, DeepSeek V4.1 Flash prefill tier, DP4/EP4, AgentX
@@ -1245,7 +1245,7 @@ active, 56% tensor, 1.7 TB/s read.
 
 ## logprobs (2026-12-10, one GB300, Qwen3.8-27B)
 
-`logprobs` / `top_logprobs` (up to 20) and `return_tokens_as_token_ids` work under the group scheduler (`KernScheduler`) at any concurrency. The scores come from the logits buffer the draw reads; the device program is unchanged.
+`logprobs` / `top_logprobs` (up to 20) and `return_tokens_as_token_ids` work under the group scheduler (`KazeScheduler`) at any concurrency. The scores come from the logits buffer the draw reads; the device program is unchanged.
 
 - The protocol finds that buffer by dataflow (`Forward.logits`): the `[seqs, vocab]` float input of the call that writes `tokens`, which no later call writes at any offset. Whether a plan scores is settled before the server starts (`scheduler::scores`): one row per sequence, not widened, every emitting forward with readable logits. Otherwise the endpoint does not declare the capability and HTTP refuses logprobs with a 400, as for pp and dp.
 - `Staged` records the rows of the cells that asked; only the rank holding the output (`q % stride == 0`) asks in `Item.scores`. After the program, the executor copies those rows back in one `read_buffer_at`, and the host computes log-softmax (f32 exp, f64 sum), rank and top k on threads (`logprobs.rs`).

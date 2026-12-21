@@ -5,11 +5,11 @@
 #
 # Every module the manifest's `modules` table names is pinned by sha256 (the
 # verifier insists). This script finds each local-source sha among the capture
-# dumps, the registry cache (`$KERN_CACHE_DIR` or ~/.cache/kern, where
+# dumps, the registry cache (`$KAZE_CACHE_DIR` or ~/.cache/kaze, where
 # tools/kernels/import_*.py land every build) and the repo's kernels/, and
 # lands it as `<module name>-<sha12>.cubin` — readable in `ls`, unique per
 # version. Registry refs (`hf:` / `https://`) are the runtime's to fetch. The runtime resolves by hash, never by name, so the
-# directory only ever grows: extract A, extract B, and `kern test` loads both
+# directory only ever grows: extract A, extract B, and `kaze test` loads both
 # from it — the runtime loads only what the manifest pins, so the rest of
 # the directory is inert. Dump dirs are searched recursively (a capture
 # root holding `pid*/module_*.cubin`).
@@ -18,7 +18,7 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 manifest="${1:?manifest.json}"
 IFS=: read -r -a dumps <<<"${2:?dump dir(s)}"
 out="${3:-$repo/kernels}"
-cache="${KERN_CACHE_DIR:-$HOME/.cache/kern}/blobs"
+cache="${KAZE_CACHE_DIR:-$HOME/.cache/kaze}/blobs"
 mkdir -p "$out"
 
 # (module source, sha, one entry) per local module the manifest pins

@@ -218,7 +218,7 @@
   stroke: var(--ink);
 }
 
-.q-cost-kern rect {
+.q-cost-kaze rect {
   fill: #fff;
   stroke: var(--ink);
 }
@@ -363,7 +363,7 @@
   border: 1px solid var(--line);
 }
 
-.q-bar-kern i {
+.q-bar-kaze i {
   background: var(--blue);
   border-color: var(--blue);
 }

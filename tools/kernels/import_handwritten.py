@@ -9,7 +9,7 @@ generator then pins the index's sha and never runs nvcc.
 Run it where the toolchain is the project's (the kernel-lab container's
 nvcc; docs/lessons.md): a different nvcc is a different sha, and every
 manifest pinning the old one must be regenerated — the tool prints each
-sha that moved. `KERN_SM` picks the target (sm_103a).
+sha that moved. `KAZE_SM` picks the target (sm_103a).
 """
 import argparse
 import os
@@ -34,7 +34,7 @@ def toolchain():
 
 
 def arch():
-    return os.environ.get("KERN_SM", "sm_103a")
+    return os.environ.get("KAZE_SM", "sm_103a")
 
 
 def parse(spec):
@@ -80,7 +80,7 @@ def main():
             out = pathlib.Path(d) / f"{index.variant_name(name, defines)}.cubin"
             build(name, defines, out)
             args = import_cubin.argparse.Namespace(kind="cubin", sm=arch(), upstream=f"{UPSTREAM}{name}.cu",
-                                                   license="kern (LICENSE)", toolchain=tc, license_file=None)
+                                                   license="kaze (LICENSE)", toolchain=tc, license_file=None)
             sha, old = import_cubin.import_cubin(name, out, defines=defines, args=args)
             shas.append(sha)
             if old not in (None, sha):

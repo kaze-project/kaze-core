@@ -28,10 +28,10 @@ The stable, flat paths below are grouped here by purpose.
 - [Runtime](runtime.md)
 - [Serving](serve.md)
 - [Protocol between processes](protocol.md)
-- [kern inside vLLM: a manifest as vLLM's model](vllm.md)
-- [kern inside SGLang: a manifest as SGLang's model](sglang.md)
-- [`kern test`](test.md)
-- [`kern bench`](bench.md)
+- [kaze inside vLLM: a manifest as vLLM's model](vllm.md)
+- [kaze inside SGLang: a manifest as SGLang's model](sglang.md)
+- [`kaze test`](test.md)
+- [`kaze bench`](bench.md)
 - [Speculative decode](spec-decode.md)
 - [Kernel mining](kernel-mining.md)
 - [Kernel registry: blob store and index](registry.md)
@@ -40,7 +40,7 @@ The stable, flat paths below are grouped here by purpose.
 
 - [Original design exploration](design.md)
 - [Schema v4 design](v4-design.md)
-- [State pool design (kern-pool)](pool.md)
+- [State pool design (kaze-pool)](pool.md)
 - [Multi-GPU runtime](multi-gpu.md)
 - [Agent workload study](agent-workload.md)
 
@@ -52,10 +52,10 @@ its repository; [Supported models](../README.md#supported-models) lists them.
 - [Roadmap](roadmap.md)
 - [Lessons](lessons.md)
 
-Qwen3.8's manifests, generators, `kern.toml` targets and bring-up record
+Qwen3.8's manifests, generators, `kaze.toml` targets and bring-up record
 moved to kern-qwen38 (`sm103/`). Records here still name them as they were
 (`examples/qwen3.8-27b*.json`, `tools/gen_qwen35.py`, `tools/qwen38_*.py`,
-`kern test qwen3.8-27b`); [`a0101a6`](https://github.com/pegainfer-project/kern/tree/a0101a6e9df2e0f4f670231fca885f7ea3333ddb)
+`kaze test qwen3.8-27b`); [`a0101a6`](https://github.com/kaze-project/kaze-core/tree/a0101a6e9df2e0f4f670231fca885f7ea3333ddb)
 is the last revision that carried them.
 
 ## Local development

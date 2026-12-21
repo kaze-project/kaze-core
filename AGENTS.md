@@ -1,4 +1,4 @@
-# kern
+# kaze
 
 A model-agnostic GPU runtime. A model ships as a manifest (a typed declaration
 of buffers, states, ops and programs), compiled kernels, and weights. The
@@ -23,60 +23,60 @@ the schema golden, lints) belongs in CI, not here.
 
 ## Orientation
 
-- `crates/kern-manifest` — the manifest as types and schema (`types`), the
+- `crates/kaze-manifest` — the manifest as types and schema (`types`), the
   load-time `verify`, which collects every diagnostic and never stops at the
   first, the serving `protocol` a driver reads off a manifest, `cut`,
   which splits a manifest into pipeline stages, and `candidate`, which
   puts another implementation of an op into a manifest. Pure host code.
-- `crates/kern-pool` — the states' accounting: token and sequence slots
+- `crates/kaze-pool` — the states' accounting: token and sequence slots
   handed out as leases (`pages`), frozen page chains (`store`), the prefix
   radix index (`prefix`), positions dealt over a group (`deal`). Pure host
   code with no CUDA; every decision comes back as a plan the runtime
   executes.
-- `crates/kern-runtime` — the only crate that touches CUDA. Loads a verified
+- `crates/kaze-runtime` — the only crate that touches CUDA. Loads a verified
   manifest (`load`, `weights`, `derive`, `cubin`), lowers programs to flat
-  launch lists (`compile`) and runs them (`exec`); runs kern-pool's plans
+  launch lists (`compile`) and runs them (`exec`); runs kaze-pool's plans
   (`lease`, `push`); joins ranks over exported memory and NCCL
   (`peers`, `nccl`); provides the cuBLAS externs (`cublas`); runs inside
   another engine's process on its memory and stream (`host`). `harness`,
   `compare` and `profile` serve the test and bench tools, never the serving
   path.
-- `crates/kern-test` — the `kern test` harness as a library: static diff of
+- `crates/kaze-test` — the `kaze test` harness as a library: static diff of
   two manifests (`diff`), A recorded span by span with its noise floor
   (`harness`), B replayed and fuzzed against it (`replay`), perf and the
   verdict in one report (`report`), all spoken to a `Side`; and the
   e2e-logits scoring (`e2e`). Pure host code with no CUDA; its tests drive a
   fake side.
-- `crates/kern-trace` — the trace on disk: what the runtime's tracer
+- `crates/kaze-trace` — the trace on disk: what the runtime's tracer
   collected, written as a rank's Parquet pairs of kernels and steps. The
-  format and nothing else, so kern-serve's ranks and a hosted manifest
+  format and nothing else, so kaze-serve's ranks and a hosted manifest
   write the same files.
-- `crates/kern-run` — the `kern` binary: `run`, `test` (and `test
+- `crates/kaze-run` — the `kaze` binary: `run`, `test` (and `test
   e2e-logits`), `bench`, `kernels`, `verify`, `cut`, and `server`, which
-  launches kern-serve. Around it: `kern.toml` (`config`), where inputs and
+  launches kaze-serve. Around it: `kaze.toml` (`config`), where inputs and
   weights come from (`inputs`, `weights`), chats rendered through vLLM's
   renderers (`chat`), and the real `Side` over `Runtime`.
-- `crates/kern-serve` — the OpenAI-compatible server: infront's frontend
-  over `KernScheduler` (`scheduler`), which decides every rank's pool in one
+- `crates/kaze-serve` — the OpenAI-compatible server: infront's frontend
+  over `KazeScheduler` (`scheduler`), which decides every rank's pool in one
   place (`ranks`) while each GPU is a process of its own (`executor`, and
   `watch` to fail the group fast); pipeline-stage prefill over a cut
   manifest (`pp/`); prefill/decode disaggregation, a pipeline head handing
   prompts to decode tiers (`pd/`). Outside `default-members`: it needs
   protoc and the infront/vLLM serving stack, so it builds by name where
   those are (the kernel-lab container, CI, the release runner).
-- `crates/kern-py` — `import kern`, the runtime for a Python host (a
-  cdylib built by maturin), and the `kern_vllm` / `kern_sglang` plugins that
-  run a manifest as vLLM's or SGLang's model; shipped as the `kern-llm`
+- `crates/kaze-py` — `import kaze`, the runtime for a Python host (a
+  cdylib built by maturin), and the `kaze_vllm` / `kaze_sglang` plugins that
+  run a manifest as vLLM's or SGLang's model; shipped as the `kaze-llm`
   wheel. Outside `default-members`.
 - `tools/` — what every model's generator shares: kernel capture and
   lifting (`kernel-capture/`, `capture_*`), the registry's tooling
   (`kernels/`), hand-written kernel sources (`kernels-src/`), the pieces a
-  generator is built from (`kern_manifest.py`, `once.py`, `sampling.py`),
+  generator is built from (`kaze_manifest.py`, `once.py`, `sampling.py`),
   and gates that are not models (`toy/`, manifests with an exact oracle;
   `e2e/`, the whole serving path per tray). A model's generator, its
-  manifests, its `kern.toml` targets, its kernels and its records live in
+  manifests, its `kaze.toml` targets, its kernels and its records live in
   a repo of its own, listed in the README's Supported models (K3 in
-  `kern-k3-pp-prefill`, DeepSeek V4.1 Flash in `kern-dsv41-flash`,
+  `kaze-k3-pp-prefill`, DeepSeek V4.1 Flash in `kaze-dsv41-flash`,
   Qwen3.8 in `kern-qwen38`).
 - `kernel_index/` — the kernel registry's facts, one TOML per family
   (`docs/registry.md`); the bytes live in the HF blob store.
@@ -84,19 +84,19 @@ the schema golden, lints) belongs in CI, not here.
   [kern-qwen3](https://github.com/pegainfer-project/kern-qwen3).
 - `examples/minimal.json` is the smallest manifest that verifies; `schema/`
   holds the manifest schema golden.
-- GPU tests need a free GPU on a shared tray: `nvidia-smi` before `kern test`.
+- GPU tests need a free GPU on a shared tray: `nvidia-smi` before `kaze test`.
 
 ## What we prefer
 
 The runtime is small and that is a feature. The project's thesis (forward is
 a typed pure function; state lives only at the boundary) applies to the code
-that implements it: `kern-pool` decides, `kern-runtime` runs what it decided.
+that implements it: `kaze-pool` decides, `kaze-runtime` runs what it decided.
 
 **Functional core, imperative shell.** Logic is `fn(data) -> data`. Effects
 (CUDA, the clock, the ledger, files, logging) sit in a thin layer that does no
 branching. If a function needs a GPU to be tested, the decision it makes
 should move into a pure function that returns a plan; the shell only stages,
-runs and reads back. `Pool` / `Lease` in `kern-pool` are the model: pure host
+runs and reads back. `Pool` / `Lease` in `kaze-pool` are the model: pure host
 code that `Runtime` wraps.
 
 **A type exists because something was checked when it was built.**
@@ -106,7 +106,7 @@ with the type and nothing downstream re-checks it. Parse, don't validate. A
 plain `Vec<i64>` of slots is a smell; a `Lease` that can only hand out its own
 slots is the fix.
 
-**Errors say who acts.** `kern_runtime::Error` is grouped by who has to fix it
+**Errors say who acts.** `kaze_runtime::Error` is grouped by who has to fix it
 (provider, artifact, caller). A message names the manifest object in backticks
 and states expected versus got. `unwrap` / `expect` only for states the code
 has already ruled out; anything reachable from input is an `Err`.
@@ -117,7 +117,7 @@ twice and diffing is a legitimate test, and a difference is a bug even when
 both outputs look right.
 
 **Comments explain the contract and the why, never the what.** The module doc
-is the module's design doc, in prose (scheduler.rs and kern-runtime/lib.rs set
+is the module's design doc, in prose (scheduler.rs and kaze-runtime/lib.rs set
 the standard). Function docs: one to three sentences, sentence case, no "This
 function…". An inline comment justifies a non-obvious choice ("padding rows
 write into a page nobody reads"). Work that is not done goes in
@@ -155,24 +155,24 @@ Nothing is done until its gate closes; a PR is not done until CI is green.
   example: layout arithmetic, accounting, a state machine against a reference
   model. The fake behind it is a model simpler than the code, never a mirror
   of it.
-- The GPU oracle is `kern test`: logits against the reference manifest.
+- The GPU oracle is `kaze test`: logits against the reference manifest.
   Acceptance is reasonable agreement, not bit-exactness. At a divergence, read
   the top-1 / top-2 margin before calling it a bug; a near-tie that flips is
   kernel noise, a confident token that flips is a bug.
-- `kern test e2e-logits` is the end-to-end numerics gate: `record` samples a
+- `kaze test e2e-logits` is the end-to-end numerics gate: `record` samples a
   baseline from the production manifest over a `Pegainfer/kern-prompts`
   split and declares its noise (what it scores replayed along its own tokens
   in other batches), the candidate is teacher-forced along those tokens in
   batches through its own decode path, and it passes when its mean
   KL(baseline ‖ candidate) does not stand above that noise (design, commands
   and calibration in `docs/test.md`).
-- `kern test <target>` records A, replays B span by span, and returns the
-  noise floor, performance and verdict in one report, so a kernel swap is never discussed without its report. `kern bench
+- `kaze test <target>` records A, replays B span by span, and returns the
+  noise floor, performance and verdict in one report, so a kernel swap is never discussed without its report. `kaze bench
   <target> --workload <sweep.toml> --out <json>` says where a program's time
   goes per shape, and the mix moves with the shape, so a
   workload names the shapes the service actually sees, never one
   representative one.
-- kern-serve: conc1 output is identical to `kern run`; on a manifest whose
+- kaze-serve: conc1 output is identical to `kaze run`; on a manifest whose
   step is a speculative round, acceptance rate does not collapse under load.
   Measured numbers go into `docs/serve.md` with date and machine, or they did
   not happen.
@@ -181,7 +181,7 @@ Nothing is done until its gate closes; a PR is not done until CI is green.
   `hawk::unnecessary_restricted_visibility`: a `pub(crate)` or `pub(super)`
   that could be private. It is exact, since restricted visibility cannot cross
   a crate. `hawk::dead_public` and `hawk::unnecessary_public` are an audit
-  list, not a gate: hawk cannot see callers outside Rust (kern-py is a cdylib
+  list, not a gate: hawk cannot see callers outside Rust (kaze-py is a cdylib
   driven from Python), so grep an item's users before narrowing it. Fix by
   hand, never `--fix`. Hawk is built against one exact rustc, pinned with it
   in `.github/workflows/ci.yml` and bumped together; locally, install that
@@ -191,8 +191,8 @@ Nothing is done until its gate closes; a PR is not done until CI is green.
 ## Commits
 
 `<area>: <what is true after the commit, lowercase, no period>`. Area is the
-crate or the feature: `runtime:`, `kern-serve:`, `manifest:`, `pool:`,
-`test:`, `kern-py:`, `release:`, `docs:`. The subject states the new fact,
+crate or the feature: `runtime:`, `kaze-serve:`, `manifest:`, `pool:`,
+`test:`, `kaze-py:`, `release:`, `docs:`. The subject states the new fact,
 not the activity (`runtime: own the token slots, hand them out as leases`).
 The body carries the why and the gate result if one was measured. One idea
 per commit. A PR is squash-merged, so its title is the commit subject and

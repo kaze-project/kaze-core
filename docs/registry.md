@@ -1,6 +1,6 @@
 # Kernel registry：blob store 与 index（2026-09-19 定稿）
 
-kern 从别人的工程里挖 kernel（trtllm-gen 的 cubin、CuTe-DSL 的 JIT 产物、
+kaze 从别人的工程里挖 kernel（trtllm-gen 的 cubin、CuTe-DSL 的 JIT 产物、
 vendored 的 CUTLASS 核、自己的手写核），每挖一个都要花一次 ABI 提取、一次
 数值门禁、一次 bench。挖出来的东西今天散在三处：`tools/kernels-bin/`（三个
 预编译 cubin + README 里的配方）、每个核一份专属 python（`trtllm_fmha_abi.py`、
@@ -17,8 +17,8 @@ vendored 的 CUTLASS 核、自己的手写核），每挖一个都要花一次 A
 
 | 事项 | 决定 |
 |---|---|
-| 字节放哪 | HF 公开仓库 `Pegainfer/kern-kernels`，`blobs/<sha256>` 平铺、无扩展名，与本地缓存 `~/.cache/kern/blobs/` 同构 |
-| 事实记哪 | kern 仓库的 `kernel_index/<family>.toml`，一族一文件，由导入工具生成、CI 检查、人 review |
+| 字节放哪 | HF 公开仓库 `Pegainfer/kern-kernels`，`blobs/<sha256>` 平铺、无扩展名，与本地缓存 `~/.cache/kaze/blobs/` 同构 |
+| 事实记哪 | kaze 仓库的 `kernel_index/<family>.toml`，一族一文件，由导入工具生成、CI 检查、人 review |
 | ABI 在哪 | `tools/kernels/abi/<family>.py`，一族一个 Python 模块，输入 index 里的 variant 与形状、输出 manifest op 的 `impl`（今天的 `trtllm_fmha_abi.py` 就是这个形状） |
 | runtime 改什么 | `source` 除 `hf:` 外接受裸 `https://` URL（`hf:` 退化为 URL 模板的语法糖）；modules 全是 registry ref 时不再要求 `--kernels` 目录 |
 | 换主机怎么办 | 改 `source` 标签、重生成 manifest；sha 不变，index 不变。离线部署 = 拷 `blobs/` 目录，不需要任何 registry |
@@ -28,7 +28,7 @@ vendored 的 CUTLASS 核、自己的手写核），每挖一个都要花一次 A
 
 **一个仓库，一个目录，只增不删。** `blobs/<sha256>` 是文件的全部：没有扩展名，
 没有人读名，没有 revision。一个 blob 是 cubin、host 共享库、capture 的
-`launches.jsonl`、`kern bench --out` 的 JSON，或一份 LICENSE 文本——凡是 index
+`launches.jsonl`、`kaze bench --out` 的 JSON，或一份 LICENSE 文本——凡是 index
 要引用、又不适合进 git 的字节。源码不进 blob store（vendored 源码在
 `tools/<name>/`，随 PROVENANCE 一起 review）。
 
@@ -87,9 +87,9 @@ tags = { a = "MxE4m3", b = "MxE2m1", c = "MxE4m3", act = "siTuGlu", tile = [128,
 
 [[pick]]
 op = "moe_fc1"                         # 生成器问的名字
-shape = "k3-prefill-16k-ep4"           # kern bench 的 workload 名
+shape = "k3-prefill-16k-ep4"           # kaze bench 的 workload 名
 variant = "Bmm_MxE4m3_MxE2m1MxE4m3_…_siTuGlu_…_sm100f"
-report = "<sha256>"                    # kern bench --out 的 JSON
+report = "<sha256>"                    # kaze bench --out 的 JSON
 measured = "2026-09-xx tray07"
 ```
 
@@ -116,7 +116,7 @@ launch 几何、上传 blob、写 TOML（variant 按 name 排序）。`import_ha
 现有的手写核 sha 是 kernel-lab 的 nvcc 13.0 编的（容器里仍在 `/usr/local/cuda-13.0`），
 容器默认的 nvcc 已是 13.3：用默认 nvcc 重新导入一个核会换掉它的 sha，按 lessons
 的规则走一次门禁。
-`[[pick]]` 由 `kern bench` 的结果写入，是唯一由人触发的条目，也要带 report。
+`[[pick]]` 由 `kaze bench` 的结果写入，是唯一由人触发的条目，也要带 report。
 
 **索引检查（无 GPU，CI 每次跑）：** `tools/kernels/check.py`——TOML 可解析；sha 是
 64 位 hex 且全局唯一；每个 pick 引用存在的 variant 与 64 位 hex 的 report；
@@ -144,14 +144,14 @@ launch = abi.trtllm_bmm.op(v, n=6144, k=3584, ...)   # v.module 给 {"cubin": "h
   探针 → capture → lift → op 数据。变的是最后一步的去处——lift 出的 ABI 进
   `tools/kernels/abi/`，capture 的 `launches.jsonl` 作为 blob 被 family 引用，
   cubin 进 blob store 而不是 `tools/kernels-bin/`。
-- [`k3-kernel-abi.md`](https://github.com/pegainfer-project/kern-k3-pp-prefill/blob/main/docs/k3-kernel-abi.md) 仍是 K3 那些核的契约文档；index 记的是"哪个字节、哪个
+- [`k3-kernel-abi.md`](https://github.com/kaze-project/kaze-k3-pp-prefill/blob/main/docs/k3-kernel-abi.md) 仍是 K3 那些核的契约文档；index 记的是"哪个字节、哪个
   几何、谁测过"，不重复 ABI 的散文。
 - 模型仓库（`Pegainfer/kern-qwen38-sm103` 一类）以后只放 manifest 与模型自己的
-  东西，cubin 一律指向 `kern-kernels`；现有仓库不动，新 manifest 按新写法生成。
+  东西，cubin 一律指向 `kaze-kernels`；现有仓库不动，新 manifest 按新写法生成。
 
 ## 5. 约定
 
-index 与索引工具、ABI 代码同在 kern 仓库，进 git，有 review 和历史。
+index 与索引工具、ABI 代码同在 kaze 仓库，进 git，有 review 和历史。
 blob store 换主机是标签改写，离线部署是一个目录。不把事实写进 blob 的文件名，不让 runtime 依赖 HF 的任何特性。
 
 ## 6. 门禁

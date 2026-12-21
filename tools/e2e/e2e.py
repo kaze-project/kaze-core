@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""kern's GPU gate, driven the way a client drives it.
+"""kaze's GPU gate, driven the way a client drives it.
 
-Every target of a kern.toml goes through the same scenarios over the
-binaries a user has (`kern`, `kern-serve`) and the interface a user has
+Every target of a kaze.toml goes through the same scenarios over the
+binaries a user has (`kaze`, `kaze-serve`) and the interface a user has
 (the OpenAI endpoint, the server's log line), so a target is a name in a
 toml and a scenario reads like a client:
 
-  kern_test         `kern test` PASSes (targets with a `reference`)
-  conc1             one request at a time equals `kern run`, token for token
+  kaze_test         `kaze test` PASSes (targets with a `reference`)
+  conc1             one request at a time equals `kaze run`, token for token
   repeat            the same prompt again reports the hit its checkpoints allow
   turn2_warm        prompt + answer + a question, right after: the hit and the
                     same tokens a cold server gives it
@@ -18,7 +18,7 @@ toml and a scenario reads like a client:
                     coldest checkpoints as requests finish, slots fixed,
                     answers unchanged
   rows1             a speculative manifest served with `--rows 1` equals
-                    `kern run --rows 1`
+                    `kaze run --rows 1`
 
 A target whose paged states are dealt by position over its `tp` group
 (decode context parallelism: one replicated batch, nothing kept) runs its
@@ -26,12 +26,12 @@ own scenarios instead (`session_dealt`): short sequences (fewer positions
 than members), page-crossing and chunked prompts, a burst of many rows,
 the twelve prompts at once, nothing kept, an abort, every answer held to
 the target's twin: the single-rank target of the config with the same
-`model`, answering through `kern run` before the server takes the GPUs
+`model`, answering through `kaze run` before the server takes the GPUs
 (itself held to `--reference` when given).
 
 A target is skipped, not failed, when its artifacts are not on this
-machine. `kern run` is the oracle for single-rank targets; a multi-rank
-target (EP4, one process per GPU) has no `kern run`, its cold conc1
+machine. `kaze run` is the oracle for single-rank targets; a multi-rank
+target (EP4, one process per GPU) has no `kaze run`, its cold conc1
 answers are the oracle for the warm ones; a single-rank target without one (no spare GPU) fails, it
 does not report. Byte identity of greedy token ids is the gate
 everywhere; a divergence is excused only as a near-tie the logits show at
@@ -39,15 +39,15 @@ that token, never assumed, and the answer goes on being compared from the
 server's choice. With `--reference`, a Python module whose
 `generate(ids, max_tokens, manifest)` is the model's exact arithmetic
 (tools/toy/model.py over the toy manifests), every target has an oracle,
-whatever its ranks, no divergence is excused, and `kern run` itself is
+whatever its ranks, no divergence is excused, and `kaze run` itself is
 held to the reference on a spare GPU.
 
 Runs on the machine with the GPUs; a GPU written `host:i` is another
 node's, its rank started over ssh (a shared filesystem holds the
 binaries, the config and `--out`):
-  python3 tools/e2e/e2e.py --gpus 0,1,2,3 --out results/ [--config kern.toml] [--targets a b]
-  python3 tools/e2e/e2e.py --config target/toy/kern.toml --reference tools/toy/model.py --gpus 0 --out results/
-  python3 tools/e2e/e2e.py --config target/toy/kern.toml --reference tools/toy/model.py --targets toy-dcp8 \
+  python3 tools/e2e/e2e.py --gpus 0,1,2,3 --out results/ [--config kaze.toml] [--targets a b]
+  python3 tools/e2e/e2e.py --config target/toy/kaze.toml --reference tools/toy/model.py --gpus 0 --out results/
+  python3 tools/e2e/e2e.py --config target/toy/kaze.toml --reference tools/toy/model.py --targets toy-dcp8 \
       --gpus 0,1,2,3,node2:0,node2:1,node2:2,node2:3 --out results/
 """
 from __future__ import annotations
@@ -87,7 +87,7 @@ PROMPTS = [
     "Compilers optimize loops by hoisting invariant computations out of them, which means",
 ]
 SUFFIX = "\n\nNow explain that again for a ten-year-old, in two sentences."
-LOG_FILTER = "kern_serve=debug,kern_runtime=info"
+LOG_FILTER = "kaze_serve=debug,kaze_runtime=info"
 EXCUSED_MAX = 3  # near-tie tokens one answer may be excused
 
 
@@ -233,7 +233,7 @@ def kv(line: str) -> dict:
 
 
 class Server:
-    """One kern-serve over a target, started through `kern server` and read
+    """One kaze-serve over a target, started through `kaze server` and read
     through its log: one process per GPU, the head (rank 0, HTTP) waiting at
     a port beside the session's for ranks 1.., each logging beside it."""
 
@@ -254,19 +254,19 @@ class Server:
     def remote(self, q: int, host: str, cmd: list[str], env: dict[str, str]) -> list[str]:
         """Rank `q`'s command over ssh: this node's cwd and the environment
         the binaries read, its pid left where `__exit__` finds it."""
-        keep = {k: v for k, v in env.items() if k in ("PATH", "LD_LIBRARY_PATH", "KERN_SERVE_BIN", "RUST_LOG") or k.startswith(("NCCL_", "CUDA_"))}
+        keep = {k: v for k, v in env.items() if k in ("PATH", "LD_LIBRARY_PATH", "KAZE_SERVE_BIN", "RUST_LOG") or k.startswith(("NCCL_", "CUDA_"))}
         line = f"cd {shlex.quote(os.getcwd())} && echo $$ > {shlex.quote(str(self.pidfile(q)))} && exec env " + " ".join(shlex.quote(f"{k}={v}") for k, v in keep.items()) + " " + shlex.join(cmd)
         return ["ssh", "-o", "BatchMode=yes", host, line]
 
     def __enter__(self):
-        base = [str(self.a.kern), "--config", str(self.target.config), "server", self.target.name]
+        base = [str(self.a.kaze), "--config", str(self.target.config), "server", self.target.name]
         flags = [x for k, v in self.flags.items() for x in (k, v)]
         # The head is this node's; a rank on another node reaches it by name.
         far = any(g.host for g in self.gpus)
         listen, head = (f"0.0.0.0:{self.port + 100}", f"{socket.gethostname()}:{self.port + 100}") if far else ((f"127.0.0.1:{self.port + 100}",) * 2)
         cmds = [base + ["--port", str(self.port), "--gpu", str(self.gpus[0].index)] + (["--listen", listen] if len(self.gpus) > 1 else []) + flags]
         cmds += [base + ["--gpu", str(g.index), "--head", head, "--rank", str(q)] + flags for q, g in enumerate(self.gpus[1:], 1)]
-        env = dict(os.environ, KERN_SERVE_BIN=str(self.a.kern_serve), RUST_LOG=LOG_FILTER)
+        env = dict(os.environ, KAZE_SERVE_BIN=str(self.a.kaze_serve), RUST_LOG=LOG_FILTER)
         cmds = [self.remote(q, g.host, c, env) if g.host else c for q, (g, c) in enumerate(zip(self.gpus, cmds))]
         self.log.parent.mkdir(parents=True, exist_ok=True)
         for q in range(len(cmds)):
@@ -286,10 +286,10 @@ class Server:
             if gone is not None:
                 tail = self.rank_log(gone).read_text(errors="replace").splitlines()[-8:]
                 self.__exit__()
-                raise RuntimeError(f"kern-serve rank {gone} exited {self.procs[gone].returncode} while loading; tail:\n" + "\n".join(tail))
+                raise RuntimeError(f"kaze-serve rank {gone} exited {self.procs[gone].returncode} while loading; tail:\n" + "\n".join(tail))
             if time.monotonic() - t0 > self.a.load_timeout:
                 self.__exit__()
-                raise RuntimeError("kern-serve did not come up in time")
+                raise RuntimeError("kaze-serve did not come up in time")
             time.sleep(1)
 
     def listening(self) -> bool:
@@ -367,7 +367,7 @@ def complete(url: str, prompt, max_tokens: int, timeout: float = 900) -> dict:
     details = r["usage"].get("prompt_tokens_details") or {}
     ids, finish = c["token_ids"], c["finish_reason"]
     # The frontend's ids end with the stop token that ended the answer;
-    # `kern run` stops before it.
+    # `kaze run` stops before it.
     stop = ids[-1] if finish == "stop" and ids else None
     return {
         "ids": ids[:-1] if stop is not None else ids,
@@ -412,7 +412,7 @@ def divergence(a: list[int], b: list[int]) -> str:
 class Same:
     """Byte identity over a set of answers. A divergence is excused only as a
     near-tie the oracle can show at that very token (the prompt and the
-    tokens up to it run through `kern run`), never assumed, and it excuses
+    tokens up to it run through `kaze run`), never assumed, and it excuses
     that token alone: the answer goes on being compared against the
     oracle's own continuation of the server's choice, at most EXCUSED_MAX
     times."""
@@ -508,7 +508,7 @@ class Reference:
 
 
 class Oracle:
-    """`kern run` answers, cached by (ids, steps, rows), and the logit margin
+    """`kaze run` answers, cached by (ids, steps, rows), and the logit margin
     behind any token of one; only single-rank targets have an oracle, and it
     runs on a GPU the server is not on."""
 
@@ -528,11 +528,11 @@ class Oracle:
         return self.target.ranks == 1 and self.gpu is not None
 
     def command(self, ids: list[int]) -> list[str]:
-        cmd = [str(self.a.kern), "--config", str(self.target.config), "run", self.target.name, "--gpu", str(self.gpu)]
+        cmd = [str(self.a.kaze), "--config", str(self.target.config), "run", self.target.name, "--gpu", str(self.gpu)]
         return cmd + ["--prompt-ids", ",".join(map(str, ids))]
 
     def near_tie(self, context: list[int], a: int, b: int, rows: int) -> str | None:
-        """Whether the server's `a` and `kern run`'s `b`, the first tokens on
+        """Whether the server's `a` and `kaze run`'s `b`, the first tokens on
         which two answers to `context` differ, are a near-tie: in the logits of
         the step right after `context` (a plain step, its own run) both are
         within 4 bf16 ULPs of the top one, ULPs at the top logit's scale
@@ -545,7 +545,7 @@ class Oracle:
             cmd += ["--rows", "1"]
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
         if p.returncode != 0:
-            return f"no evidence (kern run --probe-dir failed: {p.stderr[-200:]})"
+            return f"no evidence (kaze run --probe-dir failed: {p.stderr[-200:]})"
         # The first generated token comes out of the chunk forward when it
         # emits, else out of the first decode step: the dump whose logits
         # pick the token it dumped.
@@ -562,7 +562,7 @@ class Oracle:
         gap = lambda t: (x1 - vals[t]) / ulp_of(x1)
         verdict = "near-tie" if max(gap(a), gap(b)) <= 4 else "confident flip"
         top = ", ".join(f"{i}:{vals[i]:g}" for i in order[:4])
-        return f"{verdict}: top {top}; server's {a} #{order.index(a) + 1} {gap(a):.1f} ULPs down, kern run's {b} #{order.index(b) + 1} {gap(b):.1f}"
+        return f"{verdict}: top {top}; server's {a} #{order.index(a) + 1} {gap(a):.1f} ULPs down, kaze run's {b} #{order.index(b) + 1} {gap(b):.1f}"
 
     def first_token(self, f: Path) -> set[int]:
         """The first token of a dumped tokens buffer, read as i32 and as i64."""
@@ -587,21 +587,21 @@ class Oracle:
             p = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
             m = re.search(r"generated ids: \[([^\]]*)\]", p.stderr)
             if p.returncode != 0 or not m:
-                raise RuntimeError(f"kern run failed ({p.returncode}): {p.stderr[-600:]}")
+                raise RuntimeError(f"kaze run failed ({p.returncode}): {p.stderr[-600:]}")
             self.cache[key] = [int(x) for x in m.group(1).split(",") if x.strip()]
             self.path.write_text(json.dumps(self.cache))
         return self.cache[key]
 
 
-def kern_test(a, t: Target, gpu: int, rep: Report, out: Path) -> None:
+def kaze_test(a, t: Target, gpu: int, rep: Report, out: Path) -> None:
     if not t.reference:
         return
-    cmd = [str(a.kern), "--config", str(t.config), "test", t.name, "--gpu", str(gpu)]
+    cmd = [str(a.kaze), "--config", str(t.config), "test", t.name, "--gpu", str(gpu)]
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=3600)
-    (out / "kern-test.log").write_text(p.stdout + p.stderr)
+    (out / "kaze-test.log").write_text(p.stdout + p.stderr)
     verdict = {0: "PASS", 1: "FAIL", 2: "INCONCLUSIVE"}.get(p.returncode, f"exit {p.returncode}")
     last = next((l for l in reversed((p.stdout + p.stderr).splitlines()) if l.strip()), "")
-    rep.add("kern_test", p.returncode == 0, f"{verdict}: {last[:160]}")
+    rep.add("kaze_test", p.returncode == 0, f"{verdict}: {last[:160]}")
 
 
 def session_default(a, t: Target, gpus: list[int], port: int, rep: Report, oracle: Oracle, runner: Oracle | None, out: Path) -> dict:
@@ -626,11 +626,11 @@ def session_default(a, t: Target, gpus: list[int], port: int, rep: Report, oracl
                 same.add(f"prompt {i}", r["prompt_ids"], r["ids"], wants[p])
         gate = oracle_gate(t.ranks, oracle.available)
         rep.add("conc1_equals_run", same.ok if gate else gate, str(same) if gate else f"no oracle: {t.ranks} rank(s), no spare GPU, no --reference; {len(PROMPTS)} cold answers recorded")
-        # `kern run` against the reference: the runtime's own path, not the server's.
+        # `kaze run` against the reference: the runtime's own path, not the server's.
         if runner is not None:
             runs = {p: runner.run(prompt_ids[p], a.max_tokens, rows) for p in PROMPTS} if runner.available else {}
             agree = [i for i, p in enumerate(PROMPTS) if runs.get(p) == wants[p]]
-            rep.add("run_equals_reference", len(agree) == len(PROMPTS) if runs else None, f"{len(agree)}/{len(PROMPTS)} `kern run` answers equal the reference" if runs else "no spare GPU for `kern run`")
+            rep.add("run_equals_reference", len(agree) == len(PROMPTS) if runs else None, f"{len(agree)}/{len(PROMPTS)} `kaze run` answers equal the reference" if runs else "no spare GPU for `kaze run`")
         # repeat: the hit the checkpoints allow. Every page: the prompt's whole
         # pages short of its last token; at request end: a stateful checkpoint
         # is prompt + answer, longer than the prompt, so no hit.
@@ -687,7 +687,7 @@ def session_default(a, t: Target, gpus: list[int], port: int, rep: Report, oracl
         dt = time.monotonic() - t0
         finished = sum(1 for p in PROMPTS if p in results and results[p]["finish"] in ("length", "stop"))
         # Under an exact oracle the batch's composition changes nothing:
-        # identity is the gate; under `kern run` a reduction order may.
+        # identity is the gate; under `kaze run` a reduction order may.
         if oracle.exact:
             same = Same(oracle, rows)
             for i, p in enumerate(PROMPTS):
@@ -805,7 +805,7 @@ def exact(pairs: list[tuple[str, list[int], list[int]]]) -> tuple[bool, str]:
 
 def session_dealt(a, t: Target, gpus: list[Gpu], port: int, rep: Report, twin: Target | None, reference: Reference | None, out: Path) -> None:
     """A dealt target, held to its twin. The twin answers every case through
-    `kern run` on the head's GPU before the server takes it (and is held to
+    `kaze run` on the head's GPU before the server takes it (and is held to
     the reference when there is one); then the server is asked each case
     the way its scenario says, every answer against the twin's."""
     m = json.loads(t.manifest.read_text())
@@ -817,7 +817,7 @@ def session_dealt(a, t: Target, gpus: list[Gpu], port: int, rep: Report, twin: T
         want = {c: runner.run(list(c.ids), c.max_tokens, 1) for c in cases}
         if reference:
             ok, note = exact([(f"{c.scenario} {c.label}", want[c], reference.run(list(c.ids), c.max_tokens, 1)) for c in cases])
-            rep.add("twin_equals_reference", ok, f"`kern run {twin.name}` vs the reference: {note} ({time.monotonic() - t0:.0f}s)")
+            rep.add("twin_equals_reference", ok, f"`kaze run {twin.name}` vs the reference: {note} ({time.monotonic() - t0:.0f}s)")
     elif reference:
         want = {c: reference.run(list(c.ids), c.max_tokens, 1) for c in cases}
         rep.add("twin_equals_reference", None, "no single-rank target of the same model in the config: the reference alone is the oracle")
@@ -888,12 +888,12 @@ def run_target(a, t: Target, gpus: list[Gpu], out: Path, twin: Target | None = N
         except Exception as e:  # noqa: BLE001
             rep.add("error", False, f"{type(e).__name__}: {e}")
         return rep
-    # `kern run` beside the server takes a GPU of this node.
+    # `kaze run` beside the server takes a GPU of this node.
     spare = next((g.index for g in gpus[t.ranks :] if not g.host), None)
     runner = Oracle(a, t, spare, out / "oracle.json")
     oracle = Reference(a.reference, t) if a.reference else runner
     try:
-        kern_test(a, t, use[0].index, rep, out)
+        kaze_test(a, t, use[0].index, rep, out)
         prev = session_default(a, t, use, a.port, rep, oracle, runner if a.reference else None, out)
         session_slots(a, t, use, a.port + 1, rep, oracle, out, prev)
         session_rows1(a, t, use, a.port + 2, rep, oracle, out, prev)
@@ -905,21 +905,21 @@ def run_target(a, t: Target, gpus: list[Gpu], out: Path, twin: Target | None = N
 def main() -> int:
     global MODEL
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--config", type=Path, default=Path("kern.toml"))
+    ap.add_argument("--config", type=Path, default=Path("kaze.toml"))
     ap.add_argument("--targets", nargs="*", default=None, help="targets to run (default: every one in the config)")
     ap.add_argument("--gpus", default="0", help="device ordinals a target may use, in rank order; `host:i` is another node's")
     ap.add_argument("--out", type=Path, required=True, help="results directory (one subdir per target)")
-    ap.add_argument("--kern", type=Path, default=Path("target/host/release/kern"))
-    ap.add_argument("--kern-serve", type=Path, default=Path("target/release/kern-serve"))
+    ap.add_argument("--kaze", type=Path, default=Path("target/host/release/kaze"))
+    ap.add_argument("--kaze-serve", type=Path, default=Path("target/release/kaze-serve"))
     ap.add_argument("--port", type=int, default=18060)
     ap.add_argument("--load-timeout", type=float, default=2400)
     ap.add_argument("--max-tokens", type=int, default=64, help="tokens generated per request")
-    ap.add_argument("--server-flags", default="", help="kern-serve flags for every session, e.g. '--chunk 128 --max-seqs 16'")
+    ap.add_argument("--server-flags", default="", help="kaze-serve flags for every session, e.g. '--chunk 128 --max-seqs 16'")
     ap.add_argument("--reference", type=Path, default=None, help="a Python module whose generate(ids, max_tokens, manifest) is the exact oracle (tools/toy/model.py)")
     a = ap.parse_args()
     words = a.server_flags.split()
     a.server_flags = dict(zip(words[::2], words[1::2]))
-    a.kern, a.kern_serve = a.kern.resolve(), a.kern_serve.resolve()
+    a.kaze, a.kaze_serve = a.kaze.resolve(), a.kaze_serve.resolve()
     a.reference = a.reference.resolve() if a.reference else None
     gpus = gpus_of(a.gpus)
     every = load_targets(a.config.resolve())

@@ -26,7 +26,7 @@ def twin_line(cs: list[int], at: int) -> bytes:
 
 
 def share(line: bytes, segments: list[tuple[int, int]], of: int, part: int) -> bytes:
-    """Member `part`'s cut of a line, as kern-runtime's `Split::copies`: every row's `part`-th 1/`of`."""
+    """Member `part`'s cut of a line, as kaze-runtime's `Split::copies`: every row's `part`-th 1/`of`."""
     out, at = b"", 0
     for rows, width in segments:
         w = width // of
@@ -44,7 +44,7 @@ def read(l: bytes, n: int) -> tuple[list[int], list[int], bool]:
 
 
 def held(n: int, w: int, m: int) -> int:
-    """kern-pool's `Interleave::len`: positions of the first `n` member `m` of `w` holds."""
+    """kaze-pool's `Interleave::len`: positions of the first `n` member `m` of `w` holds."""
     return n // w + (n % w > m)
 
 

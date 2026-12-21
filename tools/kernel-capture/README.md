@@ -1,6 +1,6 @@
 # `tools/kernel-capture` — lifting a kernel's launch ABI into a manifest
 
-kern launches third-party kernels (CUTLASS, CuTe DSL, Triton, cuBLAS-free
+kaze launches third-party kernels (CUTLASS, CuTe DSL, Triton, cuBLAS-free
 hand-written CUDA) from a manifest, with no host code of theirs: the manifest
 declares the entry, the geometry, the parameter types and, for every TMA
 descriptor and struct parameter, exactly which bytes go where (`tensormap`,
@@ -22,7 +22,7 @@ build.sh    builds libkernelcapture.so (needs CUPTI from a CUDA toolkit)
    `PROVENANCE.md` (upstream URL, commit, what was changed and why) and a
    `build.sh` that produces the cubin into `tools/kernels-bin/`; add the
    recipe to `tools/kernels-bin/README.md`. Trim template instantiations to
-   the ones kern launches, keep everything else verbatim.
+   the ones kaze launches, keep everything else verbatim.
 2. **Write a reference launcher** — a small host program that calls the
    kernel through upstream's own launch code on deterministic inputs and
    dumps inputs and outputs (`tools/trtllm-fmha/probe.py` is the model). This
@@ -61,13 +61,13 @@ build.sh    builds libkernelcapture.so (needs CUPTI from a CUDA toolkit)
    the rest of the struct is host stack garbage that upstream never
    initialises and the pack leaves at zero.
 5. **Declare** the op in the generator and record the ABI beside it
-   (`tools/trtllm_fmha_abi.py`; kern-k3-pp-prefill's `docs/k3-kernel-abi.md` is the K3 record).
+   (`tools/trtllm_fmha_abi.py`; kaze-k3-pp-prefill's `docs/k3-kernel-abi.md` is the K3 record).
    The runtime compares the declared params against `cuFuncGetParamInfo` at
    load, so a wrong width fails before a launch.
-6. **Gate**: run the op through kern on the reference launcher's inputs and
+6. **Gate**: run the op through kaze on the reference launcher's inputs and
    diff its outputs against the dump. Bit-exact is the expectation — same
    cubin, same bytes in, same bytes out; a difference is a wrong field.
-   `crates/kern-run/examples/program_io.rs` runs any program of any manifest
+   `crates/kaze-run/examples/program_io.rs` runs any program of any manifest
    from raw input files and writes raw outputs, so the gate is a manifest
    with just the op (e.g. `tools/gen_trtllm_fmha_probe.py`) plus `cmp`:
 
@@ -84,7 +84,7 @@ build.sh    builds libkernelcapture.so (needs CUPTI from a CUDA toolkit)
 - The library is process-wide and provider-agnostic: vLLM/sglang/pegainfer
   engines work the same way (`pid<N>/` per rank). Loading cubins out of a
   running engine (`module_<id>.cubin`) is how the K3 kernels were originally
-  extracted; kern-k3-pp-prefill's `docs/k3-kernel-abi.md` ("ABI 是怎么拿到的") has that history.
+  extracted; kaze-k3-pp-prefill's `docs/k3-kernel-abi.md` ("ABI 是怎么拿到的") has that history.
 - `cuTensorMapEncodeTiled` is intercepted through CUPTI's driver-API
   callback, which also catches callers that fetch the entry point with
   `cudaGetDriverEntryPoint` (cute does). Im2col descriptors are not

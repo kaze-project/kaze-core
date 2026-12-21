@@ -38,7 +38,7 @@ for i, (t, ls) in enumerate([("manifest.json", ["typed program: buffers,", "stat
 arrow("M264,256 H310", (310, 256))
 rect(316, 204, 164, 104, 12, "#1e293b", "#1e293b")
 text(398, 244, "verify", 16, 600, "#ffffff", "middle")
-text(398, 266, "kern-manifest", 12.5, 400, "#cbd5e1", "middle")
+text(398, 266, "kaze-manifest", 12.5, 400, "#cbd5e1", "middle")
 text(398, 284, "every diagnostic, in ms", 12.5, 400, "#cbd5e1", "middle")
 
 # fan out
@@ -48,11 +48,11 @@ arrow("M480,256 H506 V390 H526", (526, 390))
 # run
 rect(532, 56, 396, 248, 14, "#f8fafc", SOFT)
 text(552, 86, "RUN", 11.5, 700, MUTED, spacing="1.2")
-card(552, 100, 176, 96, "kern-runtime", ["allocate · lower", "replay as CUDA graphs"])
-card(744, 100, 164, 96, "kern-pool", ["pages · slots · leases", "prefix radix tree"])
+card(552, 100, 176, 96, "kaze-runtime", ["allocate · lower", "replay as CUDA graphs"])
+card(744, 100, 164, 96, "kaze-pool", ["pages · slots · leases", "prefix radix tree"])
 el(f'<path d="M728,148 H744" stroke="{LINE}" stroke-width="2"/>')
 text(552, 224, "HOSTED IN", 10.5, 700, MUTED, spacing="1.2")
-for i, h in enumerate(["kern-serve", "vLLM", "SGLang"]):
+for i, h in enumerate(["kaze-serve", "vLLM", "SGLang"]):
     x = 552 + 122 * i
     rect(x, 236, 112, 48, 8, "#f1f5f9", SOFT)
     text(x + 56, 265, h, 13.5, 600, "#1e293b", "middle")
@@ -60,7 +60,7 @@ for i, h in enumerate(["kern-serve", "vLLM", "SGLang"]):
 # harness
 rect(532, 324, 396, 132, 14, "#f8fafc", SOFT)
 text(552, 354, "HARNESS", 11.5, 700, MUTED, spacing="1.2")
-for i, (t, l) in enumerate([("kern test", "A vs B, verdict"), ("kern bench", "time per call"), ("kern cut", "pipeline stages")]):
+for i, (t, l) in enumerate([("kaze test", "A vs B, verdict"), ("kaze bench", "time per call"), ("kaze cut", "pipeline stages")]):
     card(552 + 122 * i, 366, 112, 72, t, [l], 14)
 
 el('</g>')

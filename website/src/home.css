@@ -1,4 +1,4 @@
-/* kern Homepage — Clean Tactile Blueprint System */
+/* kaze Homepage — Clean Tactile Blueprint System */
 
 @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap");
 
@@ -905,7 +905,7 @@ button:focus-visible {
   color: var(--text-2);
 }
 
-/* ==================== 01 · WHY KERN ==================== */
+/* ==================== 01 · WHY KAZE ==================== */
 
 /* Zero text inside bar segments so labels never clip or overflow */
 
@@ -926,7 +926,7 @@ button:focus-visible {
   gap: 14px;
 }
 
-.k-compare-col.is-kern {
+.k-compare-col.is-kaze {
   border-color: var(--brand);
   box-shadow: var(--shadow-tactile-brand);
 }

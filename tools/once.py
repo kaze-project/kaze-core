@@ -1,7 +1,7 @@
 """The `load` program under construction: what the checkpoint does not hold
 is a `carry` buffer that a once-after-load program computes from the
 tensors it does (tools/kernels-src/weight_prep.cu). No
-exported artifact, no torch: `kern run --weights <HF snapshot dir>`.
+exported artifact, no torch: `kaze run --weights <HF snapshot dir>`.
 
 A generator declares its weight buffers with `bind` segments straight
 from the checkpoint (`seg` / `bind`), turns a buffer into a carry with
@@ -15,7 +15,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from kernels.index import variant  # noqa: E402
-from kern_manifest import program  # noqa: E402
+from kaze_manifest import program  # noqa: E402
 
 BLOCK = 256
 

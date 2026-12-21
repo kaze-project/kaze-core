@@ -28,16 +28,16 @@ const THEME_LABELS: Record<Theme, string> = {
 
 const HERO_CLI: Record<CliMode, { label: string; cmd: string }> = {
   serve: {
-    label: "kern-serve & CLI",
-    cmd: "curl -fsSL https://kern-baa.pages.dev/install.sh | sh",
+    label: "kaze-serve & CLI",
+    cmd: "curl -fsSL https://core.kaze-project.org/install.sh | sh",
   },
   vllm: {
     label: "vLLM",
-    cmd: "uv pip install kern-llm && vllm serve Qwen/Qwen3-4B -O.model_impl=kern",
+    cmd: "uv pip install kaze-llm && vllm serve Qwen/Qwen3-4B -O.model_impl=kaze",
   },
   sglang: {
     label: "SGLang",
-    cmd: "uv pip install kern-llm && KERN_MANIFEST=manifest.json python -m kern_sglang.launch_server ...",
+    cmd: "uv pip install kaze-llm && KAZE_MANIFEST=manifest.json python -m kaze_sglang.launch_server ...",
   },
 };
 
@@ -88,7 +88,7 @@ const MANIFEST_TABS: Record<
   states: {
     tab: "2. Hybrid States & Pool",
     title: "Paged KV + recurrent state in one pure-host pool",
-    desc: "Hybrid architectures mix attention layers (state grows per token) with recurrent layers like GDN or KDA (fixed per sequence). The manifest declares bytes; kern-pool manages the rest.",
+    desc: "Hybrid architectures mix attention layers (state grows per token) with recurrent layers like GDN or KDA (fixed per sequence). The manifest declares bytes; kaze-pool manages the rest.",
     code: `"states": {
   "layer_0_gdn": {
     "kind": "recurrent",
@@ -118,7 +118,7 @@ const MANIFEST_TABS: Record<
   parallel: {
     tab: "3. Parallelism as Data",
     title: "TP, EP, DCP, and pipeline stages without engine branches",
-    desc: "Tensor, expert and decode-context parallelism are shard rules on weights and collective ops in the graph. kern cut splits a manifest into pipeline stages.",
+    desc: "Tensor, expert and decode-context parallelism are shard rules on weights and collective ops in the graph. kaze cut splits a manifest into pipeline stages.",
     code: `"parallel": { "world_size": 8 },
 
 // Sharded weight slice per rank:
@@ -140,7 +140,7 @@ const MANIFEST_TABS: Record<
         body: "NCCL collectives and peer-mapped buffers are ordinary graph steps.",
       },
       {
-        key: "kern cut",
+        key: "kaze cut",
         body: "Per-stage manifests; the basis of prefill/decode disaggregation.",
       },
     ],
@@ -192,46 +192,46 @@ const QUICKSTART_TABS: Record<
   }
 > = {
   serve: {
-    label: "1 · kern-serve & CLI",
+    label: "1 · kaze-serve & CLI",
     title: "Native Rust serving & multi-node P/D disaggregation",
     desc: "Install the prebuilt release, fetch kernels from the registry, and launch an OpenAI-compatible server — from one GPU to multi-node prefill/decode clusters.",
-    code: `# Install kern + kern-serve binaries (CUDA 12.9+ / 13.0)
-curl -fsSL https://kern-baa.pages.dev/install.sh | sh
+    code: `# Install kaze + kaze-serve binaries (CUDA 12.9+ / 13.0)
+curl -fsSL https://core.kaze-project.org/install.sh | sh
 
 # Pull compiled cubins & run a local prompt
-kern kernels fetch qwen3.8-27b
-kern run qwen3.8-27b --prompt "Explain speculative decoding in three sentences."
+kaze kernels fetch qwen3.8-27b
+kaze run qwen3.8-27b --prompt "Explain speculative decoding in three sentences."
 
 # Launch OpenAI-compatible serving (/v1/chat/completions, tool calls, prefix cache)
-kern server --manifest examples/qwen3.8-27b/manifest.json --port 8000`,
+kaze server --manifest examples/qwen3.8-27b/manifest.json --port 8000`,
     note: "Prefix caching, hybrid KV + recurrent slots, pipeline prefill and P/D disaggregation included.",
   },
   vllm: {
     label: "2 · Inside vLLM",
     title: "Drop-in C-ABI model backend for vLLM",
-    desc: "Keep vLLM's frontend, tokenizer, guided decoding and scheduler; replace the model forward with a kern package via one flag.",
-    code: `uv pip install kern-llm
+    desc: "Keep vLLM's frontend, tokenizer, guided decoding and scheduler; replace the model forward with a kaze package via one flag.",
+    code: `uv pip install kaze-llm
 
-# Resolve a package from kern.toml or Hugging Face Hub
-KERN_TARGET=qwen3.8-27b \\
-  vllm serve Qwen/Qwen3.5-27B -O.model_impl=kern`,
+# Resolve a package from kaze.toml or Hugging Face Hub
+KAZE_TARGET=qwen3.8-27b \\
+  vllm serve Qwen/Qwen3.5-27B -O.model_impl=kaze`,
     note: "Runs inside vLLM's CUDA graph capture, on vLLM's own KV cache tensor and stream.",
   },
   sglang: {
     label: "3 · Inside SGLang",
     title: "RadixAttention + custom manifests in SGLang",
-    desc: "Register kern as SGLang's model runner: SGLang's RadixCache and orchestration, with agent-tuned kernel packages.",
-    code: `uv pip install kern-llm
+    desc: "Register kaze as SGLang's model runner: SGLang's RadixCache and orchestration, with agent-tuned kernel packages.",
+    code: `uv pip install kaze-llm
 
-KERN_MANIFEST=/path/to/manifest.json \\
-  python -m kern_sglang.launch_server \\
+KAZE_MANIFEST=/path/to/manifest.json \\
+  python -m kaze_sglang.launch_server \\
   --model-path Qwen/Qwen3-4B \\
   --attention-backend flashinfer`,
     note: "Cut Kimi-K3 TP8/DCP8/EP8 decode step time from 37.2 ms to 29.3 ms.",
   },
 };
 
-// Two buckets of a served.toml that `kern workload` wrote from a Qwen3.8-27B trace.
+// Two buckets of a served.toml that `kaze workload` wrote from a Qwen3.8-27B trace.
 const SERVED_TOML = [
   {
     bucket: "# prefill · seqs<=1,tokens<=1024 · kv<=64k · 3314 steps · 1274.0 s",
@@ -246,10 +246,10 @@ const SERVED_TOML = [
 const SCH_FOOTNOTES: Record<SchFocus, string> = {
   all: "Continual loop · Hover any stage · Observe → Analyze → Optimize → Redeploy",
   pkg: "Model package · manifest.json + kernels + weights in your own repository",
-  rt: "kern runtime · Verifies the package in ms and executes flat launch lists",
-  serve: "Unified serving · Native Rust clusters on kern-serve, or inside vLLM & SGLang",
+  rt: "kaze runtime · Verifies the package in ms and executes flat launch lists",
+  serve: "Unified serving · Native Rust clusters on kaze-serve, or inside vLLM & SGLang",
   observe: "01 Observe · Zero-sync CUPTI hardware timestamps stream to Parquet",
-  analyze: "02 Analyze · kern workload distills live steps into weighted shape × KV buckets",
+  analyze: "02 Analyze · kaze workload distills live steps into weighted shape × KV buckets",
   optimize: "03 Optimize · Agents fuse & tune kernels against 7s span tests and trace pricing",
   redeploy: "04 Redeploy · Ship the updated package back to production with zero engine forks",
 };
@@ -275,7 +275,7 @@ function HeroSchematic() {
         className="k-schematic-svg"
         viewBox="0 0 580 416"
         role="img"
-        aria-label="kern continual loop: model package verified by kern, served side-by-side on kern-serve, vLLM, and SGLang, and continuously improved through Observe, Analyze, Optimize, and Redeploy"
+        aria-label="kaze continual loop: model package verified by kaze, served side-by-side on kaze-serve, vLLM, and SGLang, and continuously improved through Observe, Analyze, Optimize, and Redeploy"
       >
         {/* Subtle floating spatial orbit ring & precision crosshairs (no outer frame box) */}
         <rect
@@ -305,7 +305,7 @@ function HeroSchematic() {
           stroke="none"
         />
 
-        {/* Wires: Package -> kern Runtime */}
+        {/* Wires: Package -> kaze Runtime */}
         <path
           d="M 169 60 C 169 76, 246 72, 246 86"
           className={wireCls(["pkg", "rt"], "is-main")}
@@ -319,7 +319,7 @@ function HeroSchematic() {
           className={wireCls(["pkg", "rt"])}
         />
 
-        {/* Wires: kern Runtime -> Unified Serve Dock */}
+        {/* Wires: kaze Runtime -> Unified Serve Dock */}
         <path
           d="M 256 140 C 256 154, 165 150, 165 176"
           className={wireCls(["rt", "serve"], "is-main")}
@@ -419,7 +419,7 @@ function HeroSchematic() {
           </text>
         </g>
 
-        {/* CORE: KERN SILICON CHIP (x=194..386, y=86..140) */}
+        {/* CORE: KAZE SILICON CHIP (x=194..386, y=86..140) */}
         <g className={zoneCls("rt")} onMouseEnter={() => setFocus("rt")}>
           {[98, 113, 128].map((py) => (
             <g key={py}>
@@ -447,7 +447,7 @@ function HeroSchematic() {
             fontSize="17"
             fontWeight="700"
           >
-            kern
+            kaze
           </text>
 
           <rect
@@ -472,7 +472,7 @@ function HeroSchematic() {
           </text>
         </g>
 
-        {/* UNIFIED SIDE-BY-SIDE SERVING BOX: [ kern-serve | vLLM | SGLang ] */}
+        {/* UNIFIED SIDE-BY-SIDE SERVING BOX: [ kaze-serve | vLLM | SGLang ] */}
         <g className={zoneCls("serve")} onMouseEnter={() => setFocus("serve")}>
           <text x="98" y="157" className="k-sch-cap">
             SERVE
@@ -486,11 +486,11 @@ function HeroSchematic() {
             className="k-sch-dock"
           />
 
-          {/* 1. kern-serve (primary, left) */}
+          {/* 1. kaze-serve (primary, left) */}
           <rect x="101" y="179" width="134" height="50" rx="10" className="k-sch-shadow" />
           <rect x="98" y="176" width="134" height="50" rx="10" className="k-sch-serve" />
           <text x="165" y="198" textAnchor="middle" className="k-sch-serve-txt">
-            kern-serve
+            kaze-serve
           </text>
           {[0, 1, 2, 3].map((i) => (
             <rect
@@ -604,7 +604,7 @@ function HeroSchematic() {
 export default function App() {
   const [theme, setTheme] = useState<Theme>(() => {
     if (typeof window === "undefined") return "light";
-    const saved = window.localStorage.getItem("kern-home-theme") as Theme | null;
+    const saved = window.localStorage.getItem("kaze-home-theme") as Theme | null;
     return saved && THEME_ORDER.includes(saved) ? saved : "light";
   });
   const [cliMode, setCliMode] = useState<CliMode>("serve");
@@ -614,7 +614,7 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
-    window.localStorage.setItem("kern-home-theme", theme);
+    window.localStorage.setItem("kaze-home-theme", theme);
   }, [theme]);
 
   const cycleTheme = () => {
@@ -636,9 +636,9 @@ export default function App() {
       {/* STICKY TOPBAR */}
       <header className="k-topbar">
         <div className="container k-topbar-inner">
-          <a href="#" className="k-brand" aria-label="kern home" translate="no">
+          <a href="#" className="k-brand" aria-label="kaze home" translate="no">
             <span className="k-brand-square" aria-hidden="true" />
-            <span className="k-brand-name">kern</span>
+            <span className="k-brand-name">kaze</span>
           </a>
 
           <div className="k-topbar-actions">
@@ -660,7 +660,7 @@ export default function App() {
               {THEME_LABELS[theme]}
             </button>
             <a
-              href="https://github.com/pegainfer-project/kern"
+              href="https://github.com/kaze-project/kaze-core"
               target="_blank"
               rel="noreferrer"
               className="k-btn-dark"
@@ -683,15 +683,15 @@ export default function App() {
               An inference engine per model, per GPU, <span>per workload.</span>
             </h1>
             <p className="k-hero-lead">
-              <strong>kern</strong> takes the model out of the inference engine.
+              <strong>kaze</strong> takes the model out of the inference engine.
               Each model ships as a package — manifest, kernels, weights — that
-              agents verify and tune in seconds, on <strong>kern-serve</strong>{" "}
+              agents verify and tune in seconds, on <strong>kaze-serve</strong>{" "}
               or inside <strong>vLLM</strong> and <strong>SGLang</strong>.
             </p>
 
             <div className="k-hero-ctas">
               <a href="#quickstart" className="k-btn-primary">
-                Deploy with kern-serve →
+                Deploy with kaze-serve →
               </a>
               <a href="/studio/" className="k-btn-secondary">
                 Open Manifest Studio ↗
@@ -741,11 +741,11 @@ export default function App() {
         <div className="container">
           <div className="k-story-grid">
             <article className="k-story-card is-featured">
-              <span className="k-story-tag">KERN-SERVE · 24× GB300 P/D</span>
+              <span className="k-story-tag">KAZE-SERVE · 24× GB300 P/D</span>
               <h3>Full 896-expert Kimi-K3 disaggregated at SLA</h3>
               <p>
                 Two 8-stage pipeline-parallel prefill pods feed an EP8 decode
-                tier on <code>kern-serve</code>.
+                tier on <code>kaze-serve</code>.
               </p>
               <div className="k-story-metrics">
                 <div className="k-story-metric">
@@ -760,7 +760,7 @@ export default function App() {
             </article>
 
             <article className="k-story-card">
-              <span className="k-story-tag">KERN-SERVE · DAY-0 BRING-UP</span>
+              <span className="k-story-tag">KAZE-SERVE · DAY-0 BRING-UP</span>
               <h3>Frontier models serving hours after weight release</h3>
               <p>
                 Agents assemble a standalone model repo without waiting on
@@ -800,11 +800,11 @@ export default function App() {
         </div>
       </section>
 
-      {/* 01 · WHY KERN */}
+      {/* 01 · WHY KAZE */}
       <section id="why" className="k-band">
         <div className="container">
           <div className="k-section-head">
-            <div className="k-eyebrow">01 · Why Kern</div>
+            <div className="k-eyebrow">01 · Why Kaze</div>
             <h2>
               Open-source engines try to be one-size-fits-all — and drown in
               complexity.
@@ -858,9 +858,9 @@ elif tp_size > 1 and env.ENABLE_CUSTOM_ALLREDUCE:
     ... # 2,000,000 lines across 300 models`}</pre>
             </div>
 
-            <div className="k-compare-col is-kern">
+            <div className="k-compare-col is-kaze">
               <span className="k-compare-tag tag-new">
-                KERN MODEL PACKAGE
+                KAZE MODEL PACKAGE
               </span>
               <h3>Engine shared once. Every model in its own repo.</h3>
               <ul className="k-compare-list">
@@ -882,14 +882,14 @@ elif tp_size > 1 and env.ENABLE_CUSTOM_ALLREDUCE:
                   <span className="k-li-mark k-li-good">✓</span>
                   <span>
                     <b>Deploy anywhere:</b> the same package runs on{" "}
-                    <code>kern-serve</code>, vLLM, or SGLang.
+                    <code>kaze-serve</code>, vLLM, or SGLang.
                   </span>
                 </li>
               </ul>
               <pre className="k-mini-code">{`# Verified in ms · Oracle-tested in 7s · Served natively
-$ kern verify manifest.json
-$ kern test --reference manifest.json --manifest candidate.json
-$ kern server --manifest candidate.json --port 8000`}</pre>
+$ kaze verify manifest.json
+$ kaze test --reference manifest.json --manifest candidate.json
+$ kaze server --manifest candidate.json --port 8000`}</pre>
             </div>
           </div>
         </div>
@@ -910,7 +910,7 @@ $ kern server --manifest candidate.json --port 8000`}</pre>
               >
                 JSON Schema ↗
               </a>
-              . <code>kern-runtime</code> verifies it at load, then executes
+              . <code>kaze-runtime</code> verifies it at load, then executes
               flat launch lists blindly.
             </p>
           </div>
@@ -982,7 +982,7 @@ $ kern server --manifest candidate.json --port 8000`}</pre>
               <div className="k-loop-rail">
                 <div className="k-loop-n">01</div>
                 <div className="k-loop-verb">Observe</div>
-                <span className="k-loop-cmd">kern-serve --trace</span>
+                <span className="k-loop-cmd">kaze-serve --trace</span>
               </div>
               <div className="k-loop-body">
                 <p className="k-loop-lead">
@@ -1016,9 +1016,9 @@ $ kern server --manifest candidate.json --port 8000`}</pre>
                   {"  101500.counters.parquet  "}
                   <span className="c"># the GPU's own counters, every 100 µs</span>
                 </pre>
-                <a className="k-live" href="https://api.kern-llm.org/status/" target="_blank" rel="noreferrer">
+                <a className="k-live" href="https://api.kaze-llm.org/status/" target="_blank" rel="noreferrer">
                   <div className="vp-plan-bar">
-                    <span>Qwen3.8-27B-FP8 on kern-serve · its trace, published as it serves</span>
+                    <span>Qwen3.8-27B-FP8 on kaze-serve · its trace, published as it serves</span>
                     <span>snapshot 2026-11-18 07:46 UTC</span>
                   </div>
                   {[
@@ -1044,20 +1044,20 @@ $ kern server --manifest candidate.json --port 8000`}</pre>
               <div className="k-loop-rail">
                 <div className="k-loop-n">02</div>
                 <div className="k-loop-verb">Analyze</div>
-                <span className="k-loop-cmd">kern workload</span>
+                <span className="k-loop-cmd">kaze workload</span>
               </div>
               <div className="k-loop-body">
                 <p className="k-loop-lead">
-                  <code>kern workload</code> folds live traffic into weighted{" "}
+                  <code>kaze workload</code> folds live traffic into weighted{" "}
                   <code>shape × KV</code> buckets on the CPU.
                 </p>
                 <div className="k-loop-pair">
                   <div>
                     <pre className="k-loop-code">
-                      {"kern workload --manifest manifest.json \\\n"}
+                      {"kaze workload --manifest manifest.json \\\n"}
                       {"  --trace traces/date=2026-11-11/rank=0 \\\n"}
                       {"  --out served.toml\n\n"}
-                      {"kern bench demo --workload served.toml --out bench.json"}
+                      {"kaze bench demo --workload served.toml --out bench.json"}
                     </pre>
                     <div className="k-loop-facts">
                       <div className="k-loop-fact">
@@ -1103,11 +1103,11 @@ $ kern server --manifest candidate.json --port 8000`}</pre>
                 <div className="k-gate">
                   <div className="k-gate-head">
                     <span className="k-gate-step">GATE 01 · STATIC</span>
-                    <h3>kern verify</h3>
+                    <h3>kaze verify</h3>
                     <span className="k-gate-speed">~5 ms · No GPU</span>
                     <p>
                       Four kernels, seven checks. Pick a check to see what it
-                      reads and what <code>kern verify</code> prints when it
+                      reads and what <code>kaze verify</code> prints when it
                       refuses.
                     </p>
                   </div>
@@ -1117,13 +1117,13 @@ $ kern server --manifest candidate.json --port 8000`}</pre>
                 <div className="k-gate">
                   <div className="k-gate-head">
                     <span className="k-gate-step">GATE 02 · NUMERICS</span>
-                    <h3>kern test</h3>
+                    <h3>kaze test</h3>
                     <span className="k-gate-speed">~10 s · 1 GPU</span>
                     <p>
                       B is the reference A with one argument of call #16
                       changed. Every type still fits, so{" "}
-                      <code>kern verify</code> passes it;{" "}
-                      <code>kern test</code> finds the call and fails it on the
+                      <code>kaze verify</code> passes it;{" "}
+                      <code>kaze test</code> finds the call and fails it on the
                       logits.
                     </p>
                   </div>
@@ -1137,7 +1137,7 @@ $ kern server --manifest candidate.json --port 8000`}</pre>
                 <div className="k-gate">
                   <div className="k-gate-head">
                     <span className="k-gate-step">GATE 03 · PRICING</span>
-                    <h3>kern bench</h3>
+                    <h3>kaze bench</h3>
                     <span className="k-gate-speed">Minutes · Trace-weighted</span>
                     <p>
                       What a faster kernel is worth depends on the shape it is
@@ -1153,7 +1153,7 @@ $ kern server --manifest candidate.json --port 8000`}</pre>
               <div className="k-loop-rail">
                 <div className="k-loop-n">04</div>
                 <div className="k-loop-verb">Redeploy</div>
-                <span className="k-loop-cmd">kern server</span>
+                <span className="k-loop-cmd">kaze server</span>
               </div>
               <div className="k-loop-body">
                 <p className="k-loop-lead">
@@ -1174,7 +1174,7 @@ $ kern server --manifest candidate.json --port 8000`}</pre>
             <h2>Production model packages, ready to serve or fork.</h2>
             <p>
               Each model family lives in its own repository. Run it on{" "}
-              <code>kern-serve</code>, or load it inside vLLM and SGLang.
+              <code>kaze-serve</code>, or load it inside vLLM and SGLang.
             </p>
           </div>
 
@@ -1200,17 +1200,17 @@ $ kern server --manifest candidate.json --port 8000`}</pre>
                   <td>GB300 NVL72, B300</td>
                   <td>
                     <div className="k-host-pills">
-                      <span className="is-primary-host">kern-serve P/D</span>
+                      <span className="is-primary-host">kaze-serve P/D</span>
                       <span>SGLang</span>
                     </div>
                   </td>
                   <td>
                     <a
-                      href="https://github.com/pegainfer-project/kern"
+                      href="https://github.com/kaze-project/kaze-core"
                       target="_blank"
                       rel="noreferrer"
                     >
-                      kern-k3 ↗
+                      kaze-k3 ↗
                     </a>
                   </td>
                 </tr>
@@ -1224,17 +1224,17 @@ $ kern server --manifest candidate.json --port 8000`}</pre>
                   <td>GB300, HGX B300</td>
                   <td>
                     <div className="k-host-pills">
-                      <span className="is-primary-host">kern-serve</span>
+                      <span className="is-primary-host">kaze-serve</span>
                       <span>vLLM</span>
                     </div>
                   </td>
                   <td>
                     <a
-                      href="https://github.com/pegainfer-project/kern"
+                      href="https://github.com/kaze-project/kaze-core"
                       target="_blank"
                       rel="noreferrer"
                     >
-                      kern-dsv41-flash ↗
+                      kaze-dsv41-flash ↗
                     </a>
                   </td>
                 </tr>
@@ -1248,7 +1248,7 @@ $ kern server --manifest candidate.json --port 8000`}</pre>
                   <td>GB300, B200, H100</td>
                   <td>
                     <div className="k-host-pills">
-                      <span className="is-primary-host">kern-serve</span>
+                      <span className="is-primary-host">kaze-serve</span>
                       <span>vLLM</span>
                       <span>SGLang</span>
                     </div>
@@ -1267,7 +1267,7 @@ $ kern server --manifest candidate.json --port 8000`}</pre>
                   <td>SM80 / SM90 / SM100 / SM120</td>
                   <td>
                     <div className="k-host-pills">
-                      <span className="is-primary-host">kern-serve</span>
+                      <span className="is-primary-host">kaze-serve</span>
                       <span>vLLM</span>
                       <span>SGLang</span>
                     </div>
@@ -1333,7 +1333,7 @@ $ kern server --manifest candidate.json --port 8000`}</pre>
           <div className="k-footer-left">
             <a href="#" className="k-brand">
               <span className="k-brand-square" aria-hidden="true" />
-              <span className="k-brand-name">kern</span>
+              <span className="k-brand-name">kaze</span>
             </a>
             <span className="k-footer-tagline">
               Model-agnostic GPU runtime in Rust · Built by agents, built for
@@ -1349,7 +1349,7 @@ $ kern server --manifest candidate.json --port 8000`}</pre>
             <a href="/rsi/">RSI Report</a>
             <a href="/qwen38/">Qwen3.8 Bring-up</a>
             <a
-              href="https://github.com/pegainfer-project/kern"
+              href="https://github.com/kaze-project/kaze-core"
               target="_blank"
               rel="noreferrer"
             >

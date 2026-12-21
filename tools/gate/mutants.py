@@ -72,7 +72,7 @@ def scale_field(at: int, factor: float):
 
 
 MUTANTS = {
-    # gemm16 (kern#75, qwen3.8): a decode kernel computes only the first 16 rows of the batch
+    # gemm16 (kaze#75, qwen3.8): a decode kernel computes only the first 16 rows of the batch
     "M01-rowcap16": ("rows>16 in decode", lambda m: clone_op(m, "silu_mul", "silu_mul_m", "decode", lambda op: with_launch(op, grid_x(16)))),
     # k31 row caps (64-row argmax stage): rows past 64 keep a stale next token
     "M02-rowcap64": ("rows>64 in decode", lambda m: clone_op(m, "argmax", "argmax_m", "decode", lambda op: with_launch(op, grid_x(64)))),
@@ -92,7 +92,7 @@ MUTANTS = {
     "M09-noinitial": ("second prefill chunk or prefix resume", lambda m: no_initial(m)),
     # a table filled to a literal bound (K3.1 bootstrap exact only within 2048): rope only for positions < 4096
     "M10-rope4096": ("context > 4096", lambda m: clone_op(m, "rope_table", "rope_table_m", "load", lambda op: with_launch(op, grid_x(4096)))),
-    # a kernel launched at a geometry it does not support (kern#197): decode attention with 4 of its 16 KV-split CTAs waits forever
+    # a kernel launched at a geometry it does not support (kaze#197): decode attention with 4 of its 16 KV-split CTAs waits forever
     "M11-attnhang": ("decode past ~1023 tokens of context (hang)", lambda m: clone_op(m, "attn", "attn_m", "decode", lambda op: with_launch(op, lambda i, l: {**l, "grid": [4] + l["grid"][1:]} if i == 0 else l))),
 }
 

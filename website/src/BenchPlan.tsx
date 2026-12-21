@@ -1,7 +1,7 @@
 import { useState } from "react";
 import "./verify-plan.css";
 
-// Where one program's time goes at six shapes: `kern bench` on a Qwen3.8-27B
+// Where one program's time goes at six shapes: `kaze bench` on a Qwen3.8-27B
 // decode step, one GB300, 12 graph replays a shape. A bar is the step's p50;
 // it is split by each op's share of kernel time, the report's `mix`.
 

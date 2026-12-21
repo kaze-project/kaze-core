@@ -4,7 +4,7 @@
   --k-bold: 600;
 }
 
-/* The `kern verify` plan figure: a manifest's program drawn as a query plan. */
+/* The `kaze verify` plan figure: a manifest's program drawn as a query plan. */
 .vp {
   display: grid;
   grid-template-columns: minmax(0, 1.22fr) minmax(0, 0.78fr);
@@ -639,7 +639,7 @@
   }
 }
 
-/* ==================== kern test: the same plan, two sides ==================== */
+/* ==================== kaze test: the same plan, two sides ==================== */
 .vp-elide line {
   fill: none;
   stroke: var(--border-strong);
@@ -698,7 +698,7 @@
   color: #ffb4ad;
 }
 
-/* ==================== kern bench: where a step's time goes ==================== */
+/* ==================== kaze bench: where a step's time goes ==================== */
 .bp {
   --bp-gemm: #1f4fff;
   --bp-attn: #e05a1b;
@@ -947,7 +947,7 @@
   font-weight: 600;
 }
 
-/* kern test as one figure: the plan across, the sections under it, the report last */
+/* kaze test as one figure: the plan across, the sections under it, the report last */
 .tp {
   min-width: 0;
   border: 1.5px solid var(--border-subtle);

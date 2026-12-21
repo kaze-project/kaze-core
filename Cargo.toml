@@ -1,21 +1,21 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/kern-manifest",
-    "crates/kern-pool",
-    "crates/kern-runtime",
-    "crates/kern-test",
-    "crates/kern-trace",
-    "crates/kern-run",
-    "crates/kern-serve",
-    "crates/kern-py",
+    "crates/kaze-manifest",
+    "crates/kaze-pool",
+    "crates/kaze-runtime",
+    "crates/kaze-test",
+    "crates/kaze-trace",
+    "crates/kaze-run",
+    "crates/kaze-serve",
+    "crates/kaze-py",
 ]
-# A bare `cargo build` / `test` / `clippy` is the runtime and `kern`, whose
-# e2e_logits renders chats through vLLM's renderers (libssl). kern-serve pulls
+# A bare `cargo build` / `test` / `clippy` is the runtime and `kaze`, whose
+# e2e_logits renders chats through vLLM's renderers (libssl). kaze-serve pulls
 # the rest of the pegainfer/vLLM serving stack (protoc, ~500 crates), so it is
-# built by name. kern-py is a Python extension, built by maturin where a Python
+# built by name. kaze-py is a Python extension, built by maturin where a Python
 # is.
-default-members = ["crates/kern-manifest", "crates/kern-pool", "crates/kern-runtime", "crates/kern-test", "crates/kern-trace", "crates/kern-run"]
+default-members = ["crates/kaze-manifest", "crates/kaze-pool", "crates/kaze-runtime", "crates/kaze-test", "crates/kaze-trace", "crates/kaze-run"]
 
 [workspace.package]
 version = "0.5.0"
@@ -23,12 +23,12 @@ edition = "2021"
 license = "Apache-2.0"
 
 [workspace.dependencies]
-kern-manifest = { path = "crates/kern-manifest" }
-kern-pool = { path = "crates/kern-pool" }
-kern-runtime = { path = "crates/kern-runtime" }
-kern-test = { path = "crates/kern-test" }
-kern-trace = { path = "crates/kern-trace" }
-kern-run = { path = "crates/kern-run" }
+kaze-manifest = { path = "crates/kaze-manifest" }
+kaze-pool = { path = "crates/kaze-pool" }
+kaze-runtime = { path = "crates/kaze-runtime" }
+kaze-test = { path = "crates/kaze-test" }
+kaze-trace = { path = "crates/kaze-trace" }
+kaze-run = { path = "crates/kaze-run" }
 
 # The serving frontend (infront: the scheduler contract and vLLM's Rust
 # frontend behind it), pinned to a main commit and bumped deliberately. Its
@@ -40,7 +40,7 @@ vllm-chat = { git = "https://github.com/vllm-project/vllm.git", rev = "6e6d799e0
 vllm-text = { git = "https://github.com/vllm-project/vllm.git", rev = "6e6d799e0a9345a298d10ce4d6cddb8fd3e9aff2" }
 
 anyhow = "1"
-# The frontend's own HTTP stack; kern-serve puts its refusals in front of it.
+# The frontend's own HTTP stack; kaze-serve puts its refusals in front of it.
 axum = "0.8"
 # Recordings are ragged tables (a row per conversation, list columns for its
 # tokens and per-position top-k), which parquet holds and pandas / duckdb read
@@ -49,19 +49,19 @@ arrow-array = "=60.0.0"
 arrow-schema = "=60.0.0"
 parquet = { version = "=60.0.0", default-features = false, features = ["arrow", "snap", "zstd"] }
 clap = { version = "4", features = ["derive"] }
-# The CUDA API kern binds is a fact about the binary, not about the build
+# The CUDA API kaze binds is a fact about the binary, not about the build
 # machine: `cuda-13030` pins it, and no toolkit is needed to build.
 cudarc = { version = "=0.19.10", features = ["cuda-13030", "f16", "nccl", "cupti"] }
 half = "=2.7.1"
 hex = "0.4"
-# kern-serve's disk tier drives its file through io_uring with O_DIRECT.
+# kaze-serve's disk tier drives its file through io_uring with O_DIRECT.
 io-uring = "0.7"
 libc = "0.2"
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
-# The Mooncake Store client, loaded at run time (`dlopen`): kern-serve's pooled KV tier. Pinned to the
+# The Mooncake Store client, loaded at run time (`dlopen`): kaze-serve's pooled KV tier. Pinned to the
 # upstream commit that merged multi-buffer batch put/get (kvcache-ai/Mooncake#4984).
 mooncake-store = { git = "https://github.com/kvcache-ai/Mooncake", rev = "679ae2517249d38ca99f18ea640b3524cb6dd180", package = "mooncake_store", default-features = false, features = ["dlopen"] }
 thiserror = "2"

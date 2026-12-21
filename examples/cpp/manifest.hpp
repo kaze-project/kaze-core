@@ -1,4 +1,4 @@
-// Pure-C++20 reader for a kern v7 manifest and its serving protocol.
+// Pure-C++20 reader for a kaze v7 manifest and its serving protocol.
 //
 // Parses a manifest JSON, expands any `constants` table (without rewriting
 // identifier/reference fields), evaluates the closed scalar expression set
@@ -21,7 +21,7 @@
 #include <variant>
 #include <vector>
 
-namespace kern {
+namespace kaze {
 
 using VarMap = std::unordered_map<std::string, int64_t>;
 using Dim = std::variant<int64_t, std::string>;
@@ -420,4 +420,4 @@ struct Protocol {
 
 inline Protocol Manifest::protocol() const { return Protocol::from_manifest(*this); }
 
-}  // namespace kern
+}  // namespace kaze

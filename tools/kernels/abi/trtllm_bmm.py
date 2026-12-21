@@ -24,7 +24,7 @@ output ([padded, m/2] u8 with a gated activation, [padded, m] otherwise) |
 `sf_c` u8 when the variant writes scales | `route_map` i32 [padded] permuted
 row -> token when it routes | `alpha`, `beta` f32 [batches] when gated |
 `num_non_exiting`, `total_padded` i32 [1] | `cta_batch`, `cta_limit` i32
-[ctas]: the routing tables (kern-k3-pp-prefill's docs/k3-kernel-abi.md, routing).
+[ctas]: the routing tables (kaze-k3-pp-prefill's docs/k3-kernel-abi.md, routing).
 """
 SIZE = 17472
 TMA_DIM_MAX, XLARGE_N = 1 << 31, 1 << 35
@@ -36,7 +36,7 @@ OFF = {
     "ptrCtaIdxXyToBatchIdx": 984, "ptrCtaIdxXyToMnLimit": 992, "tpGrpSize": 17404,
 }
 BITS = {"mxe2m1": 4, "e2m1": 4, "mxe4m3": 8, "e4m3": 8, "ue8m0": 8, "u8": 8, "bf16": 16, "f16": 16, "f32": 32}
-# trtllm dtype -> (kern tensormap dtype, kern buffer dtype); an mxfp4 matrix the MMA pads is `u4`
+# trtllm dtype -> (kaze tensormap dtype, kaze buffer dtype); an mxfp4 matrix the MMA pads is `u4`
 # (CU_TENSOR_MAP_DATA_TYPE_16U4_ALIGN16B), an unpadded one `u4packed`
 TMA = {"mxe4m3": "u8", "e4m3": "u8", "ue8m0": "u8", "u8": "u8", "bf16": "bf16", "f16": "f16", "f32": "f32"}
 BUF = {"mxe4m3": "u8", "e4m3": "u8", "ue8m0": "u8", "u8": "u8", "mxe2m1": "u8", "e2m1": "u8", "bf16": "bf16",
@@ -107,7 +107,7 @@ def sf(rows, k, tile_rows, tile_k, layout, reshape, per_sf=32):
 
 
 def nd(param, dtype, shape, stride, box, pad, swizzle=True):
-    """`buildNdTmaDescriptor` as a kern tensormap: swizzle by the fastest box's bytes, that box clamped to 128 B."""
+    """`buildNdTmaDescriptor` as a kaze tensormap: swizzle by the fastest box's bytes, that box clamped to 128 B."""
     bits, mult = BITS[dtype], 1
     kind = TMA.get(dtype)
     if dtype in ("mxe2m1", "e2m1"):

@@ -1,0 +1,50 @@
+//! Fixtures the integration tests share.
+
+#![allow(dead_code)]
+
+use kaze_manifest::types::Manifest;
+use kaze_manifest::{verify, Protocol};
+use kaze_pool::Pool;
+use kaze_serve::ranks::{Groups, Ranks};
+
+/// kaze-manifest's `dealt.json` over a group of `w`: two paged states of
+/// 16-token pages dealt by position, a page table of 3 pages (48 local
+/// positions a member), and a 24-byte recurrent slot a member, its heads'
+/// segments scaled to the group.
+pub fn dealt(w: usize) -> Manifest {
+    let json = include_str!("../../../kaze-manifest/tests/fixtures/dealt.json")
+        .replace("\"tp\": 4", &format!("\"tp\": {w}"))
+        .replace("[[1, 64], [2, 16]]", &format!("[[1, {}], [2, {}]]", 16 * w, 4 * w));
+    Manifest::from_json(&json).unwrap()
+}
+
+/// `groups` replicated groups of `w`, every member's pool `slots` slots
+/// (the null one and the pad's among them) and 128 pages.
+pub fn replicated_with(w: usize, groups: usize, slots: usize) -> Ranks {
+    replicated_of(dealt(w), w, groups, slots)
+}
+
+/// `groups` replicated groups of `w` running `m`, every member's pool as
+/// [`replicated_with`]'s.
+pub fn replicated_of(m: Manifest, w: usize, groups: usize, slots: usize) -> Ranks {
+    let p = Protocol::check(&verify(m.clone()).unwrap()).unwrap();
+    let pools = (0..w * groups).map(|_| Pool::new(&m, 128, slots).unwrap()).collect();
+    Ranks::new(p, Groups::new(w * groups, w).unwrap(), pools).unwrap()
+}
+
+/// `groups` replicated groups of `w`, ten slots a member and pages to spare.
+pub fn replicated(w: usize, groups: usize) -> Ranks {
+    replicated_with(w, groups, 10)
+}
+
+/// xorshift64: deterministic cases without a dependency.
+pub struct Rand(pub u64);
+
+impl Rand {
+    pub fn next(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 33) as usize % n
+    }
+}

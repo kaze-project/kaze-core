@@ -1,16 +1,16 @@
-# An optimization loop on vLLM + kern: Qwen3.8-27B
+# An optimization loop on vLLM + kaze: Qwen3.8-27B
 
-**Interactive page: [kern-baa.pages.dev/rsi](https://kern-baa.pages.dev/rsi/)**, every
+**Interactive page: [kaze-baa.pages.dev/rsi](https://core.kaze-project.org/rsi/)**, every
 measurement the agents took over the night.
 
 ## Summary
 
-[vllm.md](vllm.md) runs a kern manifest as the model inside vLLM and sketches
+[vllm.md](vllm.md) runs a kaze manifest as the model inside vLLM and sketches
 a loop that improves it from live traffic. This note is that loop, run for one
 night (2026-09-25 → 26) on Qwen3.8-27B, one GB300.
 
 Every round does the same thing. vLLM serves an hour of agent traffic, and
-the step shapes it scheduled become a kern bench workload. Three agents spend
+the step shapes it scheduled become a kaze bench workload. Three agents spend
 two hours each on the most expensive ops. What passes the gate is merged and
 served in the next hour. Three rounds ran, and then the loop was stopped by
 hand once round 3's agents were finding about 0.1% each.
@@ -21,7 +21,7 @@ Side by side, with the same vLLM, scheduler limits and traffic:
 
 - **Against stock vLLM**, the optimized manifest served **17% more requests**
   and 15% more output tokens per second, at 27% lower inter-token latency.
-- **Against kern's own starting manifest**, the loop cut the GPU time of the
+- **Against kaze's own starting manifest**, the loop cut the GPU time of the
   same traffic by **5.3%** (+5.7% requests online).
 
 ## Why the bench stands for production
@@ -32,7 +32,7 @@ served hour, re-sampled every round:
 - **The shapes are vLLM's.** The plugin logs every step exactly as vLLM
   scheduled it, including chunked prefill mixed with decode, and batch sizes set
   by real arrivals. A round's workload is those steps counted into buckets.
-- **The prices are kern's.** `kern bench` runs the served manifest itself on
+- **The prices are kaze's.** `kaze bench` runs the served manifest itself on
   each bucket's shape, with real weights and real context lengths, and
   multiplies by the count. The result is GPU seconds for the hour.
 - **It adds up.** On a 5-minute check the bench accounted for 294 of the
@@ -54,8 +54,8 @@ A round takes about 3.5 hours, most of it the two fixed windows:
 
 | phase | what happens | time |
 |---|---|---|
-| serve | vLLM + kern on GPU 0, one hour of AgentX replay (concurrency 24), trace on | 60 min |
-| bench | trace → workload → `kern bench` on GPU 0; baselines on GPUs 1–3 in parallel | 8 min |
+| serve | vLLM + kaze on GPU 0, one hour of AgentX replay (concurrency 24), trace on | 60 min |
+| bench | trace → workload → `kaze bench` on GPU 0; baselines on GPUs 1–3 in parallel | 8 min |
 | dispatch | rank ops, pick three targets, write each a sub-bench and a brief | 8 min |
 | agents | one Claude Code session loop per target, one GPU each | 120 min |
 | gate | each run and their merge scored against main on the same GPU | 11 min |
@@ -70,8 +70,8 @@ harness: most of what improved over the night was the loop itself (see
 The loop's input is not a benchmark someone wrote. It is the workload vLLM
 actually served, recorded from inside the server while it serves.
 
-vLLM schedules a batch every step, and kern runs it as the model's forward
-pass. With `KERN_TRACE=<dir>`, the plugin writes each batch it is handed as
+vLLM schedules a batch every step, and kaze runs it as the model's forward
+pass. With `KAZE_TRACE=<dir>`, the plugin writes each batch it is handed as
 one JSON line: a timestamp, then per request its query length `q` (tokens
 computed this step) and sequence length `s` (tokens in context, cache hits
 included). That is every forward pass of the hour, in order, exactly as vLLM
@@ -84,7 +84,7 @@ scheduled it:
 
 Nothing is sampled or synthesized, and nothing about the tokens themselves is
 kept. What sets a step's GPU cost is its shape, and the shape is recorded in
-full, so kern can rebuild any step of the hour on its own.
+full, so kaze can rebuild any step of the hour on its own.
 
 ```json
 {"t":1790388882823487775,"q":[1,1,1,1,1,1,1,1],"s":[196295,165202,140890,120581,208896,105929,107300,110164]}
@@ -120,8 +120,8 @@ jq -r 'select((.q|max)==1) | .q|length' trace.jsonl | sort -n | uniq -c | sort -
 
 ### 2. From trace to benchmark
 
-`python -m kern_vllm.workload <trace>` buckets the steps by program, sequences,
-rows and context, and writes a weighted `kern bench` workload:
+`python -m kaze_vllm.workload <trace>` buckets the steps by program, sequences,
+rows and context, and writes a weighted `kaze bench` workload:
 
 ```toml
 # 167843 calls in 200 buckets
@@ -135,7 +135,7 @@ context = [131072]
 weight = 39226
 ```
 
-`kern bench --workload` prices it. Every sequence copies its context from one
+`kaze bench --workload` prices it. Every sequence copies its context from one
 real prefix, so a 131k-token bucket is 131k tokens of real KV:
 
 ```
@@ -150,7 +150,7 @@ the manifest being served. Lower is better.
 ### 3. Dispatch
 
 A per-op breakdown overstates small ops, because each call pays timing
-overhead. `kern bench --ablate` times each program once more with one op left
+overhead. `kaze bench --ablate` times each program once more with one op left
 out, so `free` is what removing that op would save:
 
 ```
@@ -187,7 +187,7 @@ PASS      logit evidence: end-to-end KL ≤ 2.31e-4 (limit 1e-2) on 22 rows, arg
 PASS  no allowed decode shape is >2% slower than main
 ```
 
-The first line is `kern test`: logits of the whole model against main's. The
+The first line is `kaze test`: logits of the whole model against main's. The
 second is the guard over batch sizes 1–128. Messages from the orchestrator go
 to the top of each agent's brief. Agents in round 1 missed the guard when it
 was appended at the bottom instead.
@@ -230,7 +230,7 @@ aiperf profile --scenario inferencex-agentx-mvp \
   --benchmark-duration 3600 --random-seed 20260925 --artifact-dir <out>
 ```
 
-| | vLLM | vLLM + kern, start | vLLM + kern, optimized |
+| | vLLM | vLLM + kaze, start | vLLM + kaze, optimized |
 |---|---|---|---|
 | requests in 1 h | 1310 | 1446 | **1528** |
 | output tok/s | 291.6 | 325.4 | **336.5** |
@@ -238,7 +238,7 @@ aiperf profile --scenario inferencex-agentx-mvp \
 | TTFT p50 / p99 ms | **413 / 9417** | 437 / 10860 | 422 / 10481 |
 | prompt-cache hit | 93.2% | 93.4% | 93.4% |
 
-Stock vLLM keeps the better tails, likely because kern runs only pure decode
+Stock vLLM keeps the better tails, likely because kaze runs only pure decode
 steps in CUDA graphs: steps that mix prefill and decode run eagerly. Not yet
 profiled.
 

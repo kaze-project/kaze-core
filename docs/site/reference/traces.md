@@ -1,10 +1,10 @@
 # Trace format
 
-When `kern-serve` runs with `--trace --trace-dir <DIR>` (or a hosted manifest
-runs with `KERN_TRACE_DIR=<DIR>`), CUPTI's hardware event system (HES)
+When `kaze-serve` runs with `--trace --trace-dir <DIR>` (or a hosted manifest
+runs with `KAZE_TRACE_DIR=<DIR>`), CUPTI's hardware event system (HES)
 timestamps every GPU kernel execution in hardware without inserting
 synchronization between launches. Each rank streams those records into pairs of
-Apache Parquet files. `kern-serve` also samples the GPU's own performance
+Apache Parquet files. `kaze-serve` also samples the GPU's own performance
 counters every 100 µs by default (`--trace-pm-us`, `0` to turn off) into a third
 file beside each pair.
 
@@ -29,7 +29,7 @@ directories:
 that quarter hour. The counters file, when the rank samples counters, opens and
 closes with the pair. While open, the files carry a `.parquet.part` suffix; they
 are closed and atomically renamed to `.parquet` at the next quarter-hour
-boundary, on `POST /kern/trace/rotate` (served on `--trace-port`), or on clean
+boundary, on `POST /kaze/trace/rotate` (served on `--trace-port`), or on clean
 process exit. Globbing `*.parquet` reads only finalized files.
 
 A hosted manifest has no trace port: touching `<trace-dir>/rotate` closes its
@@ -124,13 +124,13 @@ Every file also carries Parquet footer key-value metadata:
 
 | Key | Meaning |
 | --- | --- |
-| `kern.rank` | Rank ordinal that wrote the file |
-| `kern.model` | `model` identifier from the manifest |
-| `kern.manifest_sha256` | SHA-256 hex digest of the manifest JSON as read |
-| `kern.version` | Writer binary version and CUDA build |
-| `kern.clock_offset_ns` | Nanoseconds added to CUPTI clock values to obtain Unix time |
-| `kern.hes` | `true` when the GPU stamped kernels in hardware; `false` if CUPTI fell back to software timestamps |
-| `kern.dropped_records` | Cumulative kernel records lost by CUPTI in this process when the file closed |
+| `kaze.rank` | Rank ordinal that wrote the file |
+| `kaze.model` | `model` identifier from the manifest |
+| `kaze.manifest_sha256` | SHA-256 hex digest of the manifest JSON as read |
+| `kaze.version` | Writer binary version and CUDA build |
+| `kaze.clock_offset_ns` | Nanoseconds added to CUPTI clock values to obtain Unix time |
+| `kaze.hes` | `true` when the GPU stamped kernels in hardware; `false` if CUPTI fell back to software timestamps |
+| `kaze.dropped_records` | Cumulative kernel records lost by CUPTI in this process when the file closed |
 
 ## Using a trace
 
@@ -138,26 +138,26 @@ Every file also carries Parquet footer key-value metadata:
 
 ![Build a benchmark workload from live traffic: 261,672 online GPU steps fold into 157 weighted shape-by-KV buckets, allowing a 6-minute offline replay to predict over 7 hours of online GPU time within 0.90%](../../figures/trace-workload.svg)
 
-`kern workload` reads one rank's `steps.parquet` files, groups steps by
+`kaze workload` reads one rank's `steps.parquet` files, groups steps by
 `(program, shape, kv bucket)`, and emits a weighted TOML workload that
-`kern bench` can price against any candidate manifest for the same model:
+`kaze bench` can price against any candidate manifest for the same model:
 
 ```sh
-kern workload --manifest manifest.json \
+kaze workload --manifest manifest.json \
   --trace traces/date=2026-11-11/rank=0 \
   --out served.toml
 
-kern bench demo --workload served.toml --out bench.json
+kaze bench demo --workload served.toml --out bench.json
 ```
 
-Each bucket preserves its step count and mean context, and `kern workload`
+Each bucket preserves its step count and mean context, and `kaze workload`
 reports its bucketing `fidelity` on the CPU before touching a GPU. A full
 session of live traffic (~262k steps, 7.3 hours of GPU execution) folds into
-~160 scenarios that `kern bench` prices in about six minutes, matching traced
+~160 scenarios that `kaze bench` prices in about six minutes, matching traced
 GPU step time within 1% (`+0.29%` bucket fidelity, `+0.90%` replayed GPU cost).
 
 Pass a single rank's directory (`rank=0`) rather than all ranks combined, since
-`kern bench` issues each call across every rank of the manifest.
+`kaze bench` issues each call across every rank of the manifest.
 
 ### 2. Break down operator and context cost in SQL
 

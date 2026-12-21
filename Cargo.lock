@@ -2127,7 +2127,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "kern-manifest"
+name = "kaze-manifest"
 version = "0.5.0"
 dependencies = [
  "half",
@@ -2138,29 +2138,29 @@ dependencies = [
 ]
 
 [[package]]
-name = "kern-pool"
+name = "kaze-pool"
 version = "0.5.0"
 dependencies = [
  "hex",
- "kern-manifest",
+ "kaze-manifest",
  "serde",
  "sha2 0.11.0",
  "thiserror",
 ]
 
 [[package]]
-name = "kern-py"
+name = "kaze-py"
 version = "0.5.0"
 dependencies = [
  "anyhow",
- "kern-manifest",
- "kern-runtime",
- "kern-trace",
+ "kaze-manifest",
+ "kaze-runtime",
+ "kaze-trace",
  "pyo3",
 ]
 
 [[package]]
-name = "kern-run"
+name = "kaze-run"
 version = "0.5.0"
 dependencies = [
  "anyhow",
@@ -2168,10 +2168,10 @@ dependencies = [
  "clap",
  "cudarc",
  "hex",
- "kern-manifest",
- "kern-pool",
- "kern-runtime",
- "kern-test",
+ "kaze-manifest",
+ "kaze-pool",
+ "kaze-runtime",
+ "kaze-test",
  "parquet",
  "serde",
  "serde_json",
@@ -2186,14 +2186,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "kern-runtime"
+name = "kaze-runtime"
 version = "0.5.0"
 dependencies = [
  "cudarc",
  "half",
  "hex",
- "kern-manifest",
- "kern-pool",
+ "kaze-manifest",
+ "kaze-pool",
  "libc",
  "serde_json",
  "sha2 0.11.0",
@@ -2203,7 +2203,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "kern-serve"
+name = "kaze-serve"
 version = "0.5.0"
 dependencies = [
  "anyhow",
@@ -2214,11 +2214,11 @@ dependencies = [
  "infront-engine",
  "infront-vllm",
  "io-uring",
- "kern-manifest",
- "kern-pool",
- "kern-run",
- "kern-runtime",
- "kern-trace",
+ "kaze-manifest",
+ "kaze-pool",
+ "kaze-run",
+ "kaze-runtime",
+ "kaze-trace",
  "libc",
  "mooncake_store",
  "serde",
@@ -2230,28 +2230,28 @@ dependencies = [
 ]
 
 [[package]]
-name = "kern-test"
+name = "kaze-test"
 version = "0.5.0"
 dependencies = [
  "anyhow",
  "arrow-array",
  "arrow-schema",
- "kern-manifest",
+ "kaze-manifest",
  "parquet",
  "serde",
  "serde_json",
 ]
 
 [[package]]
-name = "kern-trace"
+name = "kaze-trace"
 version = "0.5.0"
 dependencies = [
  "anyhow",
  "arrow-array",
  "arrow-schema",
  "hex",
- "kern-manifest",
- "kern-runtime",
+ "kaze-manifest",
+ "kaze-runtime",
  "parquet",
  "sha2 0.11.0",
 ]

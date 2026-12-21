@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Record a measured choice in the index: the variant `kern bench` found best for an op on a workload, with
+"""Record a measured choice in the index: the variant `kaze bench` found best for an op on a workload, with
 the bench's report in the blob store as the evidence (docs/registry.md `[[pick]]`).
 
     tools/kernels/pick.py <family> <op> <shape> <variant> <bench.json> [--measured "2026-09-19 tray03"] [--upload]

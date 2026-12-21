@@ -1,6 +1,6 @@
 # Install
 
-`kern` is one static-looking binary: it links no CUDA library and loads the
+`kaze` is one static-looking binary: it links no CUDA library and loads the
 NVIDIA driver and cuBLAS at first use. Install a release, or build it from
 source; either way there is no toolkit and no Python to set up.
 
@@ -16,42 +16,42 @@ source; either way there is no toolkit and no Python to set up.
 ## From a release
 
 ```sh
-curl -fsSL https://kern-baa.pages.dev/install.sh | sh
-kern --version
+curl -fsSL https://core.kaze-project.org/install.sh | sh
+kaze --version
 ```
 
-The script downloads `kern-<arch>-unknown-linux-gnu.tar.gz` and
+The script downloads `kaze-<arch>-unknown-linux-gnu.tar.gz` and
 `SHA256SUMS` from the latest GitHub release, verifies the checksum and
-installs one file to `~/.local/bin/kern`. It does not use sudo or edit your
+installs one file to `~/.local/bin/kaze`. It does not use sudo or edit your
 shell profile; if the directory is not on `PATH` it prints the `export` to
 add. Afterwards it looks at the machine and warns, without failing, about a
 missing driver or cuBLAS.
 
-- `KERN_VERSION=v0.5.0` pins a release
-- `KERN_INSTALL_DIR=/opt/bin` picks the directory
-- `KERN_BASE_URL=…` points at a mirror or an offline copy of the assets
+- `KAZE_VERSION=v0.5.0` pins a release
+- `KAZE_INSTALL_DIR=/opt/bin` picks the directory
+- `KAZE_BASE_URL=…` points at a mirror or an offline copy of the assets
 
 Upgrading is the same line again; uninstalling is deleting the file.
 
 ## From source
 
 ```sh
-git clone https://github.com/pegainfer-project/kern.git
-cd kern
+git clone https://github.com/kaze-project/kaze-core.git
+cd kaze
 cargo build --release
-./target/release/kern --version
+./target/release/kaze --version
 ```
 
 Needs Rust and a C++ compiler. The CUDA API the runtime binds is fixed by
 the pinned `cudarc` feature, so no CUDA toolkit is involved in the build.
-With a `kern.toml` that names a target ([Run a model](/guides/run-a-model)),
-`./target/release/kern run <target>` works as the released binary does.
+With a `kaze.toml` that names a target ([Run a model](/guides/run-a-model)),
+`./target/release/kaze run <target>` works as the released binary does.
 
 Dense Qwen3 models are maintained in
 [kern-qwen3](https://github.com/pegainfer-project/kern-qwen3). Follow that
 repository for kernel builds and manifest generation.
 
-## kern-serve
+## kaze-serve
 
 The HTTP server is a workspace member that a bare `cargo build` skips (it
 carries the OpenAI front end and its dependencies) and is not in the release
@@ -59,8 +59,8 @@ archive yet. It builds from the same checkout and needs `pkg-config`,
 `libssl-dev` and `protobuf-compiler` on Debian/Ubuntu:
 
 ```sh
-cargo build --release -p kern-serve
-target/release/kern-serve --help
+cargo build --release -p kaze-serve
+target/release/kaze-serve --help
 ```
 
 ## Verify a manifest without a GPU
@@ -69,13 +69,13 @@ The manifest verifier is a pure Rust crate. It is what CI and editors can
 run on a machine with no CUDA at all:
 
 ```sh
-cargo run -p kern-manifest --example verify -- examples/minimal.json
+cargo run -p kaze-manifest --example verify -- examples/minimal.json
 
-./target/release/kern verify path/to/manifest.json   # the CLI's version: also prints the serving protocol
+./target/release/kaze verify path/to/manifest.json   # the CLI's version: also prints the serving protocol
 ```
 
-The published [JSON Schema](https://kern-baa.pages.dev/schema/manifest-v7.schema.json)
-gives editor completion and early validation; `kern verify` remains
+The published [JSON Schema](https://core.kaze-project.org/schema/manifest-v7.schema.json)
+gives editor completion and early validation; `kaze verify` remains
 authoritative, since it runs the verifier the runtime itself uses.
 
 ## Next

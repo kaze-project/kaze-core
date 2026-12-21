@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Generate the toy targets: manifests over tools/kernels-src/toy.cu in the
-shapes kern-serve serves (paged, per-sequence state, speculative rounds,
+shapes kaze-serve serves (paged, per-sequence state, speculative rounds,
 a big state, decode context parallelism over a group), a byte-level
-tokenizer, the salt weight, and a kern.toml naming them all. Nothing here
+tokenizer, the salt weight, and a kaze.toml naming them all. Nothing here
 is a model; it is the states' shapes with exact kernels over them
 (tools/toy/model.py is the oracle).
 
   python3 tools/toy/gen.py --out target/toy [--sm sm_103a]
-  python3 tools/e2e/e2e.py --config target/toy/kern.toml --reference tools/toy/model.py --gpus 0 --out results/
+  python3 tools/e2e/e2e.py --config target/toy/kaze.toml --reference tools/toy/model.py --gpus 0 --out results/
 """
 
 from __future__ import annotations
@@ -265,7 +265,7 @@ def main() -> int:
         "toy-stateful-spec": dict(bytes_per_seq=1 << 20, rows=4, **small),
         "toy-big": dict(bytes_per_token=65536, page=64, width=1024, tokens_max=8192, seqs_max=256),
     }
-    # Every shape twice, at two block sizes: `kern test` holds one to the other.
+    # Every shape twice, at two block sizes: `kaze test` holds one to the other.
     targets = {f"{name}{suffix}": manifest(name, module, block, **shape) for name, shape in shapes.items() for suffix, module, block in (("", b256, 256), ("-ref", b128, 128))}
     # The dealt shape: its twin at one member (with a `-ref`, as above), and
     # the same function dealt over two and eight; e2e holds them to the twin.
@@ -284,7 +284,7 @@ def main() -> int:
     files = 'kernels = "kernels"\nweights = ["model/toy.safetensors"]\ntokenizer = "model/tokenizer.json"\n'
     toml.append(f'[targets.toy-dcp-twin]\nmanifest = "toy-dcp-twin.json"\nreference = "toy-dcp-twin-ref.json"\n{files}')
     toml += [f'[targets.{name}]\nmanifest = "{name}.json"\n{files}' for name in ("toy-dcp", "toy-dcp8")]
-    (out / "kern.toml").write_text("\n".join(toml))
+    (out / "kaze.toml").write_text("\n".join(toml))
     print(f"{len(targets)} manifests, {b256[0]} and {b128[0]} -> {out}")
     return 0
 

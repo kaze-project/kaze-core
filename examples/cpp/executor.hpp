@@ -1,4 +1,4 @@
-// Pure-C++20 single-GPU executor for a kern v7 manifest (cubin + JSON + safetensors).
+// Pure-C++20 single-GPU executor for a kaze v7 manifest (cubin + JSON + safetensors).
 //
 // Runs a manifest directly through the CUDA Driver API and cuBLASLt (loaded
 // via dlopen) and mmap'd safetensors, with zero Rust, PyTorch, or compile-time
@@ -28,7 +28,7 @@
 #include <variant>
 #include <vector>
 
-namespace kern {
+namespace kaze {
 
 namespace detail {
 
@@ -962,4 +962,4 @@ private:
     }
 };
 
-}  // namespace kern
+}  // namespace kaze

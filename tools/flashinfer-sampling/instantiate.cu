@@ -1,4 +1,4 @@
-// FlashInfer's sampling kernels as kern launches them: the template instances
+// FlashInfer's sampling kernels as kaze launches them: the template instances
 // FlashInfer's own host launchers pick on sm_100+ (1024 threads, 4-wide f32
 // vectors, the deterministic scan, the fixed-point multi-CTA top-k sum), no
 // source of FlashInfer's changed. The chain a manifest runs per step, every

@@ -1,27 +1,27 @@
-# kern bench: where a program's time goes
+# kaze bench: where a program's time goes
 
 > Qwen3-4B commands and measurements below are historical. The old fixtures
-> and capture scripts are available at [the last core revision](https://github.com/pegainfer-project/kern/tree/8b25c07).
+> and capture scripts are available at [the last core revision](https://github.com/kaze-project/kaze-core/tree/8b25c07).
 > Current dense Qwen3 development lives in [kern-qwen3](https://github.com/pegainfer-project/kern-qwen3);
 > the legacy DSpark path is not part of that repository.
 
 
-`kern bench` measures a sweep of call shapes on one device and writes the
+`kaze bench` measures a sweep of call shapes on one device and writes the
 raw samples out. Every sample is one replay of the program's real CUDA
 graph, from its pre-image behind an L2 flush, and CUPTI's kernel records
-(`kern_runtime::trace`) say when each kernel ran and which call launched
+(`kaze_runtime::trace`) say when each kernel ran and which call launched
 it. The graph's time and every call's come from the same replay, with
 nothing inserted between kernels. It starts no server, constructs no
 traffic and needs no external profiler; it cannot run under nsys, whose
-CUPTI subscription excludes kern's.
+CUPTI subscription excludes kaze's.
 
 ```bash
-kern bench qwen3-4b --workload tools/profiles/quick.toml --out results/quick.json
-kern bench dsv41 --gpu 0 --workload decode.toml --out results/decode.json   # EP4: gpus 0–3
+kaze bench qwen3-4b --workload tools/profiles/quick.toml --out results/quick.json
+kaze bench dsv41 --gpu 0 --workload decode.toml --out results/decode.json   # EP4: gpus 0–3
 ```
 
 The target names the manifest, kernels, weights and tokenizer in
-`kern.toml`, exactly as `kern run` and `kern test` do; `--manifest`,
+`kaze.toml`, exactly as `kaze run` and `kaze test` do; `--manifest`,
 `--kernels`, `--weights`, `--tokenizer` and `--gpu` override any of them,
 which is how you A/B two manifests against one checkpoint. The workload
 and the output path are never implied: a command that writes a file says
@@ -65,9 +65,9 @@ has lengths for, which must be one of the sweep's `groups`.
 
 A sweep may also say `weight = <calls>`: how many calls of each of its
 shapes the traffic being modeled makes (default 1; a shape repeated across
-sweeps sums its weights). `kern workload` writes one such sweep per bucket
-of a kern-serve trace ([below](#a-workload-from-a-served-trace)), and
-`python -m kern_vllm.workload <trace>` per bucket of a vLLM step trace.
+sweeps sums its weights). `kaze workload` writes one such sweep per bucket
+of a kaze-serve trace ([below](#a-workload-from-a-served-trace)), and
+`python -m kaze_vllm.workload <trace>` per bucket of a vLLM step trace.
 After the last scenario the report prices the workload: every shape's
 program time, times its weight, and that time by op:
 
@@ -104,20 +104,20 @@ is faster, sweep both.
 
 ## A workload from a served trace
 
-`kern-serve --trace-dir` records every step it issues
-([serve.md](serve.md), "Tracing"). `kern workload` reads those steps back
+`kaze-serve --trace-dir` records every step it issues
+([serve.md](serve.md), "Tracing"). `kaze workload` reads those steps back
 into the calls they were and writes the workload that stands for them:
 
 ```bash
-kern workload qwen3.8-27b --trace traces/date=2026-11-10 --out served.toml
-kern workload --manifest served.json --trace steps.parquet --out served.toml
+kaze workload qwen3.8-27b --trace traces/date=2026-11-10 --out served.toml
+kaze workload --manifest served.json --trace steps.parquet --out served.toml
 ```
 
 `--trace` takes one rank's steps files or directories of them (bench
 issues a call on every rank of the manifest, so a group's directory is
 given as `…/rank=0`); the manifest is the target's, or the one
 `--manifest` names in its place, and must be the one the trace was served
-on (the files' `kern.manifest_sha256` is checked when they carry one, and
+on (the files' `kaze.manifest_sha256` is checked when they carry one, and
 a step of a program the manifest does not have is refused either way). The
 manifest is what reads a step back: its program's `batch` says whether the
 call was a step or a chunk, the vars over the groups and rows axes say how
@@ -140,7 +140,7 @@ out       served.toml
 ```
 
 - **A bucket is a metric label set.** Steps are grouped as
-  `kern_step_compute_seconds_total` labels them: program, shape, context
+  `kaze_step_compute_seconds_total` labels them: program, shape, context
   rounded up to a power of two. A scenario is then one series, and what
   bench measures of it can be held against what the server reports for
   the same labels.
@@ -156,7 +156,7 @@ out       served.toml
   held against the time the bucket's steps took. It is the error of
   standing a bucket for its steps, known before a GPU is involved;
   `worst` is the program and shape furthest off in seconds.
-- **`plan`** is what `kern bench` will make of the file on this manifest;
+- **`plan`** is what `kaze bench` will make of the file on this manifest;
   a `drop` line names a sweep it will not take.
 
 That is all it does: every bucket becomes a sweep, most expensive first,
@@ -203,7 +203,7 @@ kernel time, summed by op, as a share of all kernel time. Time between
 kernels belongs to no call, and kernels that overlap (programmatic
 dependent launch, lanes) are each charged in full.
 
-`mix` is also what removing an op would buy. Before kern bench read
+`mix` is also what removing an op would buy. Before kaze bench read
 kernel records it bracketed every call with CUDA events, which cost a few
 microseconds each and broke programmatic dependent launch, and it was
 checked against the program captured again with the op's calls left out:
@@ -301,7 +301,7 @@ sweep. A candidate carries no `when` unless there are shapes it does not
 implement: where each one runs is what is being asked.
 
 ```bash
-kern bench qwen38 --workload served.toml --out pick.json --candidate candidates/
+kaze bench qwen38 --workload served.toml --out pick.json --candidate candidates/
 ```
 
 `--candidate` takes a file or a directory of `.json` files, and may be
@@ -340,7 +340,7 @@ gap       verify_linear_16384_5120 · `tokens` 33..255 unmeasured · the boundar
 ```
 
 **Every run is the whole manifest over the whole workload.** Each
-candidate is spliced in (`kern_manifest::candidate::splice`: the interface
+candidate is spliced in (`kaze_manifest::candidate::splice`: the interface
 is checked, its modules come along, the manifest is verified again) and
 benched exactly as above, in the same process, the weights left on the
 device from one manifest to the next. The manifest itself runs first and
@@ -354,7 +354,7 @@ the run's outputs are held against the first run's: the tokens and counts
 the program hands back, and every row of every distribution over tokens
 it writes (a `logits*` buffer, or any float buffer as wide as the token
 domain), on every rank. A scenario is `identical`; or `within`, every
-row's KL(manifest ‖ candidate) at most 0.01 nat, `kern test`'s default,
+row's KL(manifest ‖ candidate) at most 0.01 nat, `kaze test`'s default,
 and tokens or counts moved only where some row changed its argmax, so
 that what moved, moved on a tie; or it `differs`. A row with a NaN on one
 side is infinitely far, and outputs that moved under distributions that
@@ -363,7 +363,7 @@ candidate changed what is done with them. A program that hands
 nothing back leaves a scenario `unjudged`. A candidate is chosen from at
 a value of the var only if every scenario there is identical or within.
 A candidate that differs is still measured and reported, never chosen:
-whether a different distribution is acceptable is `kern test
+whether a different distribution is acceptable is `kaze test
 e2e-logits`'s question, and a candidate that passes it becomes the
 manifest, against which its own variants are then identical.
 A candidate whose replay does not reproduce its own tokens fails the gate
@@ -400,7 +400,7 @@ those rows then differ by far more than the kernel moved anything. A
 candidate that is not bit-identical therefore seldom holds in every
 scenario of such a program, and where it holds is partly where no tie
 happened to flip. That is the gate working as intended: it proves a
-choice or declines to make it, and what it declines is `kern test
+choice or declines to make it, and what it declines is `kaze test
 e2e-logits`'s to judge, along forced tokens and against a measured
 noise.
 

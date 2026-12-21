@@ -112,7 +112,7 @@ struct Chain {
   }
 };
 
-/// The tokens a row's filters keep, as kern's contract reads them: top-k
+/// The tokens a row's filters keep, as kaze's contract reads them: top-k
 /// largest, then the top-p mass (the crossing token included), then
 /// p >= min_p * max over what is left, renormalised at each stage.
 static std::vector<char> kept(const std::vector<float>& logits, float temp, int top_k, float top_p, float min_p,

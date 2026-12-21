@@ -5,7 +5,7 @@
 
 ## 2026-11-10, a synchronize that spins while the GPU is idle: A/B the instrumentation first
 
-`kern bench` over 141 scenarios that `kern workload` made from a served trace of Qwen3.8-27B FP8 with
+`kaze bench` over 141 scenarios that `kaze workload` made from a served trace of Qwen3.8-27B FP8 with
 DSpine speculative decoding (programs `prefill` and `round`) stopped making progress partway and never
 returned, with no error and nothing logged. One GB300 (sm_103, aarch64), driver 610.57.04 (open kernel
 module, CUDA 13.3), CUPTI 13.4.46, master at `6a547fe`. The first six scenarios reproduce it: every run
@@ -14,7 +14,7 @@ stalls at the 6th. The host thread spins in user mode in `Probe::sample` →
 utilization at about 293 W, against 65-100% and 600-770 W for a running scenario. The first suspect, the
 sampler's multi-CTA radix top-k with its software barrier between CTAs, was wrong twice over: a control
 bundle using another GPU's partition stalls the same way, and a spinning barrier would keep the GPU busy.
-What decided it was an A/B on HES alone, which `kern bench` turns on unconditionally (`trace::start`):
+What decided it was an A/B on HES alone, which `kaze bench` turns on unconditionally (`trace::start`):
 one diagnostic build of master whose only change is an environment switch for `ENABLE_HES`, on the same
 workload and GPU. With HES on it stalls at the 6th as master does; with HES off it finishes the six in
 38 s and all 141 in 233 s (job wall time) with no kernel record dropped, its p50s 0.3-0.8% above HES on
@@ -23,7 +23,7 @@ the scenarios HES completed.
 With HES on, no single thing triggers it: each of the six passes alone, four two-scenario pairs pass,
 8 tiny scenarios x 21 replays and 4 x 69 pass, three copies of the largest `round` scenario (18,624 page
 copies) pass, and a new order moves the stall to whichever scenario is now 6th. Something accumulates
-across scenarios. What it is, and whether the fault is in CUPTI, the driver or how kern bench uses them,
+across scenarios. What it is, and whether the fault is in CUPTI, the driver or how kaze bench uses them,
 is not known; only this one GPU on one machine was tested. After a stall HES on that GPU is healthy (a
 standalone CUPTI probe gets 282,007 of 282,007 records, none zero), so this is not the failure where HES
 returns zero timestamps until the GPU is reset. CUPTI's CUDA 13.5 release notes list "Fixed several
@@ -87,7 +87,7 @@ AgentX 从不取消请求。
 × 43 层 = 712 MiB/序列），目的只是让一步里写的行落不到这一步还在读的槽上；跨 step 真正活着的
 是最后 128 行（2.8 MiB）。运行时按声明办事：checkpoint 拷整条、池 put/fetch 整条、57 个 slot 把
 设备前缀缓存挤光，四 tier 路由消融里设备命中为 0，池子 2.5 分钟就到水位线。manifest 里给运行时
-加"活窗口"声明是错的层：一步之内的工作区本来就不是 state。修在 kern-dsv41-flash：state 只留 256
+加"活窗口"声明是错的层：一步之内的工作区本来就不是 state。修在 kaze-dsv41-flash：state 只留 256
 个位置，一步的 K/V 进 `window.work` buffer（`340cf28`），同路径 48/48 轮一致。
 
 规则：`bytes_per_seq` 声明的每一字节都要是跨 step 活的；一步之内的工作区声明成 buffer。生成器
@@ -108,9 +108,9 @@ call `attn_prep`，不在 span 里，于是 chunk 0 读到全零的 KV。qwen3-4
 
 qwen3.8 的 `decode_batch` 声明最多 128 条序列，里面的 `gemm16_*` 只算 16 行（9 月 8 日起）。
 9 月 26 日做 vLLM 托管版时撞上（32 条的 batch 从第 17 行起出乱码），只在托管版生成器里换回
-cuBLASLt，基线 manifest 原样留着，设计文档里写了一句"kern-serve 会不会踩到没查过"，没进
-roadmap。之后没有任何门禁跑到 bs > 16：`kern test` 只喂一条序列，kern-serve 的门禁是 conc1
-与 `kern run` 一致，plain qwen3.8 只在 `--max-seqs 16` 下测过。三周后 e2e_logits 的 smoke
+cuBLASLt，基线 manifest 原样留着，设计文档里写了一句"kaze-serve 会不会踩到没查过"，没进
+roadmap。之后没有任何门禁跑到 bs > 16：`kaze test` 只喂一条序列，kaze-serve 的门禁是 conc1
+与 `kaze run` 一致，plain qwen3.8 只在 `--max-seqs 16` 下测过。三周后 e2e_logits 的 smoke
 （17 条）第一次跑到 b = 17，下标 16 那条 logits 整行是 0。
 
 规则：在下游绕过一个源头的 bug，同一个提交里修源头；修不了就进 `docs/roadmap.md`，设计文档里
@@ -134,12 +134,12 @@ margin 0.07–0.23，都是近似平局。
 ## 2026-10-08，流水线段的 host 提前 launch：四个死锁
 
 段的 host 想在数据到达前就把 item 的 launch 发出去，让设备自己等。独立的 C 程序里每一种写法都
-能醒，kern 进程里每一种都在前几个 item 就死掉，一共踩了四次，规则在最后。
+能醒，kaze 进程里每一种都在前几个 item 就死掉，一共踩了四次，规则在最后。
 
 **`cuStreamWaitValue` 卡的是硬件 channel，不是 stream。** 第一版用流内存操作等 pinned 内存里的
 到达计数。它在 channel 上是一个 semaphore acquire，多路复用到同一 channel 的其他 stream 全排在
 它后面（`CUDA_DEVICE_MAX_CONNECTIONS=1` 的 C 程序就复现：旁路 stream 的 8 字节拷贝永远不完成），
-kern 进程里 cuBLAS 自己的 stream 和下一个 hold 就这样绕成了环。设备侧的等待改成一个自旋 kernel
+kaze 进程里 cuBLAS 自己的 stream 和下一个 hold 就这样绕成了环。设备侧的等待改成一个自旋 kernel
 （占一个 SM，channel 照常往下走）。
 
 **往 pageable 内存的拷贝在 API 调用里阻塞，并且攥着 context 锁。** 末段主线程 `read_output` 走
@@ -184,13 +184,13 @@ workload 是 16384：trtllm-gen 的 dynB MoE GEMM 不循环取 work item，grid 
 上限、按行分块）judge 不是判据，要在评测长度上逐 span 比特对照；录参考语料时至少放一条评测长度的
 prompt；探针数字先比特对照再计时——算错、漏算的核一定更快。
 
-## 2026-09-18，NCCL 的 Simple 协议在 kern 进程里算错
+## 2026-09-18，NCCL 的 Simple 协议在 kaze 进程里算错
 
 **换库不等于换掉了验证。** collective 从自写的 Lamport 核换成 NCCL extern，4 层 c8/c40/c7 全 exact
 就以为过了：小消息 NCCL 走 LL 协议。93 层 12.9k 单块（370 MB allreduce，Simple 协议）0/2、
-logits 退化，`kern bench` 则在图捕获里撞上懒连接的 `cudaDeviceEnablePeerAccess`。二分十来个变量
+logits 退化，`kaze bench` 则在图捕获里撞上懒连接的 `cudaDeviceEnablePeerAccess`。二分十来个变量
 （NVLS、算法、direct 指针、memcpy 路径、分配方式、库版本）只有协议一个轴有差别：LL / LL128 全对，
-Simple 全错；而 `all_reduce_perf -g 4` 同模式同尺寸 Simple 全对——毛病在 kern 的进程和 Simple
+Simple 全错；而 `all_reduce_perf -g 4` 同模式同尺寸 Simple 全对——毛病在 kaze 的进程和 Simple
 的核相遇的地方，至今没找到（roadmap "K3 prefill 线" P-open）。规则：**第三方原语进 runtime，门禁必须覆盖它换路径
 的尺寸**（NCCL 按消息大小换协议和算法，小消息门禁只验了 LL）；runtime 拿不准的库行为就由
 runtime 钉住（`join_nccl` 钉 `NCCL_PROTO=LL,LL128`、`NCCL_RUNTIME_CONNECT=0`，调用者设了优先），
@@ -210,7 +210,7 @@ runtime 钉住（`join_nccl` 钉 `NCCL_PROTO=LL,LL128`、`NCCL_RUNTIME_CONNECT=0
 （当时试过一版），就是接口在两处做了一件事。另一条：host 场景的 e2e 要有一个刚好差一页的
 池子，宽裕的池子什么都撞不到。
 
-## 2026-09-14，半页 checkpoint 之后 host 层复用过期副本（kern-pool 重写）
+## 2026-09-14，半页 checkpoint 之后 host 层复用过期副本（kaze-pool 重写）
 
 **共享的页谁都不能再写。** `Pool::checkpoint` 在页中间留快照时把那半页原样挂进链，
 lease 接着往同一页写；host 层按页节点去重，第二次 park 认出"已经有一份"就跳过，那份
@@ -267,12 +267,12 @@ TMA；per-token state 装载时就把预算填满，remap 只加 slot 不加页�
 
 ## 2026-09-08，权重改绑 checkpoint（`bind` + `load` once program）
 
-**A/B 共用的 bug，`kern test` 看不见。** rope 表改成设备上由 once program 算，核用
-`blockIdx.y` 取行而 grid 把行放在 x 上，表只有第 0 行对；`kern test qwen3-4b` 报
-PASS——A、B 两份 manifest 读的是同一张错表，逐位一致。`kern run` 出乱码才露馅，
+**A/B 共用的 bug，`kaze test` 看不见。** rope 表改成设备上由 once program 算，核用
+`blockIdx.y` 取行而 grid 把行放在 x 上，表只有第 0 行对；`kaze test qwen3-4b` 报
+PASS——A、B 两份 manifest 读的是同一张错表，逐位一致。`kaze run` 出乱码才露馅，
 定位靠 `program_io --dump` 把新路径的 buffer 与旧导出逐字节比。规则：换一条生产
 同一份数据的新路径（导出 → 设备上算、拷贝 → bind），门禁是与旧工件逐字节比，
-`kern test` 只证明 A/B 一致，不证明它们对。
+`kaze test` 只证明 A/B 一致，不证明它们对。
 
 **钉住的 sha 只有一台机器能复现。** master 的手写核 sha 是 kernel-lab 容器的
 nvcc 13.0 编的，host 的 13.1 / 13.4 出来的 cubin 字节不同，改一个核就要把全套
@@ -282,7 +282,7 @@ nvcc 13.0 编的，host 的 13.1 / 13.4 出来的 cubin 字节不同，改一个
 ## 2026-09-03，K5 span（FlashKDA 接入、k3_golden 多行 span、runtime 容量）
 
 **capture 里的分配字母不是参数名。** FlashKDA recurrence 的 16 个参数按模板签名猜成
-q/k/v…，kern 的 out 全零、probe 却对；把 probe 里每个 buffer 的地址打出来对 capture 的
+q/k/v…，kaze 的 out 全零、probe 却对；把 probe 里每个 buffer 的地址打出来对 capture 的
 参数表，才看到 p0 是 v、p10 是 out 的 TMA **store** 描述符、p11 才是 out 指针。规则：
 vendored 核的 ABI 用 `kernel-capture lift.py --names`（地址→名字表）把参数直接落成
 名字，再拿 `program_io` 喂 probe 的 dump 与 probe 输出逐位比对，不看模板。
@@ -298,7 +298,7 @@ vendored 核的 ABI 用 `kernel-capture lift.py --names`（地址→名字表）
 `Runtime::load` 现在收 `Capacity { tokens, seqs }`；var 上界只说一步能寻址多少行
 （见 serve.md 的"manifest 里不许出现 slot 数"——同一条规则的另一半）。
 
-**一个线程驱多张互相等待的卡，launch 与 wait 必须分开。** kern-serve 的 tray 逐 rank 调
+**一个线程驱多张互相等待的卡，launch 与 wait 必须分开。** kaze-serve 的 tray 逐 rank 调
 `Runtime::run`（launch + sync），K3 EP4 第一步 rank 0 的 MoE dispatch 在核里等 rank 1
 ——它还没被 launch——55 s 后核超时、`CUDA_ERROR_LAUNCH_FAILED`。qwen 单卡的 smoke 与
 k3_golden（每 rank 一个线程）都看不到。规则：runtime 的 `run` = `enqueue` + `synchronize`，
@@ -342,7 +342,7 @@ lease` panic，这个好抓。改成 `.min(max_seqs.max(k))` 之后一切"正常
 ## 2026-09-03，v4 投机轮
 
 **"旧路径与 plain 逐字同、新路径不同"不等于新路径有 bug。** dspark 的 verify 从 8 行改
-7 行后，96 token 的散文在第 19 个 token 处分叉；先用 `kern run --probe-dir` dump plain 在
+7 行后，96 token 的散文在第 19 个 token 处分叉；先用 `kaze run --probe-dir` dump plain 在
 该位的 logits：top-1/top-2 差 0.125（bf16 一个 ulp）。cuBLAS 按 m 选核，m=8 与 m=7 各翻
 一边，旧路径与 plain 的"逐字同"本来就是运气。规则：**分叉先读 margin 再定性**
 （AGENTS.md 门禁那句），margin ≤ 几个 ulp 就记进 docs 当核噪声，不追。
@@ -449,10 +449,10 @@ churn 请求用 token id 发，把前端 tokenizer 摘出去；先加计时再�
 release 构建直接 panic（"attempted to zero-initialize type … which is invalid"）。
 规则：FFI 结构逐字段写全，宁可啰嗦。
 
-**kern-serve 曾是独立 workspace，runtime 改了要单独重建。** 修了 device.rs 之后只重建
-了 kern-runtime 和 examples，kern-serve 还是旧的 runtime，门禁跑到一半 panic。规则：
-**运行门禁前先看 binary 的时间戳**。2026-09-14 起 kern-serve 是同一个 workspace 的
-成员，`cargo build -p kern-run -p kern-serve` 一条命令、一个 target 目录，这条坑不再有；
+**kaze-serve 曾是独立 workspace，runtime 改了要单独重建。** 修了 device.rs 之后只重建
+了 kaze-runtime 和 examples，kaze-serve 还是旧的 runtime，门禁跑到一半 panic。规则：
+**运行门禁前先看 binary 的时间戳**。2026-09-14 起 kaze-serve 是同一个 workspace 的
+成员，`cargo build -p kaze-run -p kaze-serve` 一条命令、一个 target 目录，这条坑不再有；
 留着是因为"两个 binary 一起跑门禁先对时间戳"仍然成立。
 
 **四层 K3 的 fixture 不在这个仓库。** `k3_golden` 默认的 `tests/fixtures/k3_4l_greedy.json`
@@ -465,9 +465,9 @@ release 构建直接 panic（"attempted to zero-initialize type … which is inv
 host 节点的身份。（2026-09-14 起 wake 出来的节点带 twin，2026-09-15 起醒进 lease 的整页
 节点也带，闭合。）
 
-**没能复现的事也要记。** kern-serve 一致性门禁的某一次运行里一个 12k 的 filler 请求
+**没能复现的事也要记。** kaze-serve 一致性门禁的某一次运行里一个 12k 的 filler 请求
 花了 15 s（stats 里 prefill_tok_s 只有 1651），之后 4 次重跑都是 0.7 s。当时的日志是
-INFO 级，看不到分段计时；以后门禁默认开 `kern_serve=debug`。
+INFO 级，看不到分段计时；以后门禁默认开 `kaze_serve=debug`。
 
 ## 2026-09-02 之前
 

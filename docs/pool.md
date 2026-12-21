@@ -1,8 +1,8 @@
-# kern-pool：tokens → store
+# kaze-pool：tokens → store
 
 状态的记账层重设计。起因是一个 review 找到的 bug（半页 checkpoint 之后 host 层按
 node id 复用旧副本），追下去发现它不是一处笔误，而是几个接口没把不变量放进类型里。
-这份文档定下 kern-pool 的模型和接口（2026-09-14 一个 PR 落地，第 7 节是门禁结果）。
+这份文档定下 kaze-pool 的模型和接口（2026-09-14 一个 PR 落地，第 7 节是门禁结果）。
 设计对照了三个开源实现：
 NVIDIA Dynamo 的 KVBM（`lib/llm/src/block_manager`）与 kv_router 的 radix indexer
 （`lib/kv-router/src/indexer`），以及 SGLang 的 RadixCache / HiRadixCache /
@@ -11,7 +11,7 @@ MambaRadixCache 和它的 Rust 内核（`rust/sglang-radix-tree`）。
 ## 1. 结论
 
 - **索引是 tokens → store。** 调用方拿一串 token 来，得到一个持有前缀字节的 store；
-  page 不出现在索引的契约里，也不出现在 kern-pool 的公开词汇里。
+  page 不出现在索引的契约里，也不出现在 kaze-pool 的公开词汇里。
 - **共享单位仍然是 page，节点自创建起冻结。** 这是三个参考实现的共同选择，也是
   kernel 按 page table 寻址（一页一个写者）决定的。索引按 token 键，字节按页共享，
   两者不冲突：索引条目持有一个 store，store 持有一条页链。
@@ -57,14 +57,14 @@ runtime 执行的 `Copies`，和只读的观测（`Lease::page_ids()`、`Checkpo
 host slot（每个是所有 per-seq state 的 slot 首尾相接），偏移 = 单元号 × 单元字节 +
 state 在单元里的偏移；`Runtime::reserve_host(pages, slots)` 收的也是单元。
 
-为什么不按字节：流水线头（`kern-serve/src/pp/head.rs`）用一份记账代表 S 个 stage
+为什么不按字节：流水线头（`kaze-serve/src/pp/head.rs`）用一份记账代表 S 个 stage
 进程，每个 stage 持有模型的不同层，同一页、同一 slot 在各 stage 上字节数不同（没有
 per-seq state 的 stage，slot 是 0 字节），页号却全流水共用。host 层同理：头上一份
 `Host` 发 host 页号和 host slot 号，每个 stage 用自己的单元字节去乘。按字节的 first-fit
 只对一个进程成立。
 
 代价是两段在 reserve 时定死：之前页从低端、slot 从高端共用同一块字节，谁用谁占。
-切分是 `kern_runtime::host_split(bytes, page_bytes, slot_bytes, turn)`：**每 `turn` 页配一个 slot**，
+切分是 `kaze_runtime::host_split(bytes, page_bytes, slot_bytes, turn)`：**每 `turn` 页配一个 slot**，
 即一个 parked 条目的样子——自己一个 slot，加上它在同一 session 前几轮共享的前缀之后新增的那一轮的页；
 manifest 只有一种单元时全给它。`turn` 来自 `--host-turn`（token，默认 8192，按 page unit 向上取整成页），
 `--host-gib`（每张卡 `Runtime::host_units`，流水线 head 按段）和 `agentx_replay --host-turn` 都走它。
@@ -247,7 +247,7 @@ checkpoint 时发生；scheduler 在页边界（纯 KV，零拷贝）和带 stat
 的链上，两个条目共享哪些页由它们从哪条 lease 派生决定，树不知道也不需要知道。
 
 这一点和 SGLang 不同（它的树节点直接持有 KV 索引，所以 split 必须在页边界，state
-只能挂在页边界的节点上，页中间的 state 靠 tombstone 处理），原因是 kern 的带 state
+只能挂在页边界的节点上，页中间的 state 靠 tombstone 处理），原因是 kaze 的带 state
 快照落在请求结束的任意长度上，半页是快照私有的：同一 session 的下一轮从 L₁ restore
 （拷半页）再 retire 到 L₂，两个快照在 token 上是前缀关系、在页上不是。条目持有
 store 让树可以在任意 token 位置分叉而不碰任何一页。
@@ -291,12 +291,12 @@ store 让树可以在任意 token 位置分叉而不碰任何一页。
 
 | 来源 | 借 | 不借 |
 |---|---|---|
-| Dynamo KVBM | 冻结 = `Arc::new(mutable)`，只读性从 `Arc` 加只有 `Deref` 的包装里长出来（kern 的 `Node` 就是这个）；Drop 里迭代解链防栈溢出；registry 的值是 `Weak`，删除由 Drop 驱动 | 三个泛型参数传遍全部类型再用 `dyn Any` 擦回去；`BlockState` 是运行时枚举、每个操作都是可失败的 match；无界 channel；跨 tier 用相等的 hash 链接（我们用节点上的 twin） |
+| Dynamo KVBM | 冻结 = `Arc::new(mutable)`，只读性从 `Arc` 加只有 `Deref` 的包装里长出来（kaze 的 `Node` 就是这个）；Drop 里迭代解链防栈溢出；registry 的值是 `Weak`，删除由 Drop 驱动 | 三个泛型参数传遍全部类型再用 `dyn Any` 擦回去；`BlockState` 是运行时枚举、每个操作都是可失败的 match；无界 channel；跨 tier 用相等的 hash 链接（我们用节点上的 twin） |
 | Dynamo kv_router | 单线程 actor；删除时合并节点；LRU 侵入节点 | `Rc<RefCell>` 加旁路 lookup 表当真索引、split 要重写 O(后缀) 条 lookup；arena + `u32` id（所有权丢了） |
 | SGLang | 页对齐是键类型的性质不是散落的算术；单调 tick；淘汰只看可淘汰的叶子，策略只打分不能 pin；lock 回执（我们用 RAII，回执就是 `Arc`）；state 只在节点精确末端有效这一条做成类型 | 节点是 (component × tier) 值矩阵按下标算；panic 当错误处理；split 深拷值；`cache_protected_len` 把半页挂在请求上；mamba tombstone + 每次匹配重扫；为 FFI 加的 `Mutex` |
 
 三家都没有页中间共享。KVBM 半块直接丢；SGLang 匹配向下对齐到页、split 断言页边界；
-dynamo router 按 block hash。kern 的 `restore` 会拷半页，所以在带 state 的精确长度命中
+dynamo router 按 block hash。kaze 的 `restore` 会拷半页，所以在带 state 的精确长度命中
 上比它们多拿到那不足一页的部分，这是保留 exact-length 快照的理由。
 
 ## 6. 与之前的差异
@@ -319,7 +319,7 @@ review 的 P2（`rebalance` 对共享 chunk 重复计费导致误报 `ExceedsPoo
 
 ## 7. 门禁
 
-一个 PR 落地（2026-09-14）。测试都在 `crates/kern-pool/tests/`，不用 GPU：
+一个 PR 落地（2026-09-14）。测试都在 `crates/kaze-pool/tests/`，不用 GPU：
 
 - **字节级 property test**（`pool.rs`）：随机的 lease / 填写 / checkpoint / restore /
   fork / retire / drop 序列，每个位置由它的 lease 写上唯一戳，对着"位置 → 戳"的
@@ -332,7 +332,7 @@ review 的 P2（`rebalance` 对共享 chunk 重复计费导致误报 `ExceedsPoo
 AgentX 回放（`agentx_replay`，qwen3.8-27b 形状：页 784、64 KiB/token、147 MiB slot、
 130 slot 起、单卡 250 GiB、并发 32；`~/bench_results/2026-09-14-pool-radix-replay/`）：
 不带 host 命中 93.1%（与 K1b 相同）；带 host 512 GiB 见 roadmap K3b 行。回放现在
-按 tier 分开报命中（resident / host 各多少请求、多少 token），kern-serve 的 stats
+按 tier 分开报命中（resident / host 各多少请求、多少 token），kaze-serve 的 stats
 行也加了 `resident_hits` / `resident_hit_tokens` / `host_hits` / `host_hit_tokens`，
 host 层有没有被打到一眼可见。
 
@@ -388,16 +388,16 @@ session 的下一轮落到任意 tray 都能接上前一轮的前缀，路由不
 3. **失败只有一种结果：按 device 前缀重算。** 不重试、不删对象、不给 Mooncake 提示。失败的
    get 可能已经写了 slot，所以重算前把 device 快照的拷贝（或 Zero）重新排一次。
 
-固定的决定：只有两层；池视为无限，kern 不删、不 pin、不设 TTL；快照策略同 device；每次快照
+固定的决定：只有两层；池视为无限，kaze 不删、不 pin、不设 TTL；快照策略同 device；每次快照
 把 [0, m) 全部重 put，靠 Mooncake 去重（scheduler 不知道上一轮的页还在不在，只写新页会让
 mark 盖住有洞的前缀）；TP 各成员各写各的，一次决策发给全组，mark 等全组；PP head 决策，
 mark 等全部 stage；get 异步，没有同步版本；replicated（dealt）组不留 checkpoint，池对它关闭。
 
-### 决策在 kern-pool，client 在 kern-serve
+### 决策在 kaze-pool，client 在 kaze-serve
 
-`crates/kern-pool/src/pooled.rs` 是纯函数：同样的 token 给同样的 key，同样的答案给同样的选择。
-Mooncake client（`crates/kern-serve/src/pool/mooncake.rs`）只搬字节、报落地；scheduler 和 PP head
-从不调 Mooncake。kern-runtime 多暴露 `pooled_spans()`（每个 pooled state 的地址段，注册给
+`crates/kaze-pool/src/pooled.rs` 是纯函数：同样的 token 给同样的 key，同样的答案给同样的选择。
+Mooncake client（`crates/kaze-serve/src/pool/mooncake.rs`）只搬字节、报落地；scheduler 和 PP head
+从不调 Mooncake。kaze-runtime 多暴露 `pooled_spans()`（每个 pooled state 的地址段，注册给
 RDMA）和已有的 `mark()`。
 
 | 类型 / 函数 | 做什么 |
@@ -421,7 +421,7 @@ RDMA）和已有的 `mark()`。
 页 key 没有成员维度：页只在 owner 上，owner 按负载选，同一 session 两轮可能落在不同成员。
 state 每个成员内容不同，所以有。**state 只落在页边界上**，key 就是那个边界的摘要，和页同一套名字：
 读者不用别人告诉它快照在哪，prompt 经过的每个页边界都可以问（读路径第 2 步）。manifest 或权重改一个
-字节池就冷，没有兼容层；key 格式变了 namespace 前缀跟着升（`kern-pool/2`，2026-10-28）。
+字节池就冷，没有兼容层；key 格式变了 namespace 前缀跟着升（`kaze-pool/2`，2026-10-28）。
 
 ### 写路径
 
@@ -495,7 +495,7 @@ file. The decisions above do not change (the same keys, the same `Act::{Probe, P
 the same three rules); only the store does. `pool::Client` is an enum over the two stores, and the
 scheduler cannot tell them apart.
 
-- **Accounting is pure** (`kern-pool`: `Ring`, `Arena`, `Disk`). `Ring` places objects in one file
+- **Accounting is pure** (`kaze-pool`: `Ring`, `Arena`, `Disk`). `Ring` places objects in one file
   used as a ring: logical positions only grow, an object never straddles the end, the tail is one
   capacity behind the head, and eviction is first in, first out. A placement is two-phase (place,
   then commit once the write landed), and a placement that would lap a running write is refused,
@@ -504,7 +504,7 @@ scheduler cannot tell them apart.
   turns one act into a `Plan`: a put takes its room before it places, so a full block never evicts
   a live object; a key written or being written moves nothing; a get stops at the first object the
   file does not hold at exactly its size, because a fetch lands a leading run or nothing.
-- **The shell moves bytes** (`kern-serve/src/pool/ssd.rs`). The disk reaches no device memory, so
+- **The shell moves bytes** (`kaze-serve/src/pool/ssd.rs`). The disk reaches no device memory, so
   every byte passes through a pinned block, copied on the compute stream (`Runtime::copy_bytes`,
   one `cuMemcpyBatchAsync` per act). A put copies device → room behind everything issued so far
   and marks the stream; the write thread waits for the mark, then writes. **The put is answered
@@ -530,11 +530,11 @@ scheduler cannot tell them apart.
 
 ### 门禁
 
-- `crates/kern-pool/tests/pooled.rs`：摘要链对前缀单调、key 随 kind / stage / member / namespace
+- `crates/kaze-pool/tests/pooled.rs`：摘要链对前缀单调、key 随 kind / stage / member / namespace
   各异；`Probe` 对随机 unit / hit / 存在集与穷举模型一致；`snapshots` 对随机 unit / grid / 区间与
   穷举模型一致；`objects` / `landed` 对随机组与模型一致，不在页边界的 state 拒绝入池；`Landing`
   对任意到达顺序结论相同、重复成员报错。全绿。
-- `crates/kern-serve/tests/pool.rs`：fake executor 上的两个实例共一个 fake 池，答案延后 0–2 步、
+- `crates/kaze-serve/tests/pool.rs`：fake executor 上的两个实例共一个 fake 池，答案延后 0–2 步、
   随机丢 act：一个实例留下的轮次被另一个实例取回（没有前端告诉它上一轮在哪）、第二次 prefill 从
   history 之前的页边界起；40 种子下丢 act 的池对客户端看到的输出没有影响。全绿。
   `pp/cache.rs` 的单测：池专用快照不进前缀树、放掉就还 slot、没有空 slot 时跳过而不淘汰。

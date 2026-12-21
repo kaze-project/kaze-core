@@ -1,9 +1,9 @@
 # Test a kernel change
 
-`kern test` compares a candidate artifact with a trusted reference. Use it
+`kaze test` compares a candidate artifact with a trusted reference. Use it
 after changing a kernel implementation or its manifest wiring: span-level A/B
-(`kern test <target>`) localizes numerical and timing differences on a seeded
-workload, while `kern test e2e-logits` is the end-to-end numerics gate over
+(`kaze test <target>`) localizes numerical and timing differences on a seeded
+workload, while `kaze test e2e-logits` is the end-to-end numerics gate over
 long real conversations.
 
 ![Verification gates](/figures/test-gates.svg)
@@ -29,7 +29,7 @@ the bytes it names by SHA-256.
 ## Run the comparison
 
 ```sh
-./target/release/kern test demo
+./target/release/kaze test demo
 ```
 
 The command reports structural differences, numerical comparison and
@@ -44,8 +44,8 @@ timing evidence. Its exit status is part of the API:
 For automation, write a portable report or emit one JSON object:
 
 ```sh
-./target/release/kern test demo --out test-report.json
-./target/release/kern test demo --json
+./target/release/kaze test demo --out test-report.json
+./target/release/kaze test demo --json
 ```
 
 ## Reproduce the workload
@@ -61,13 +61,13 @@ optimization.
 ## End-to-end logits (`e2e-logits`)
 
 Span-level diffs show *where* an artifact changed, not whether the change holds
-up over long contexts and multi-step decode. `kern test e2e-logits` gates a
+up over long contexts and multi-step decode. `kaze test e2e-logits` gates a
 candidate end to end by teacher-forcing it along a baseline's sampled tokens
 through its own prefill and decode path, so recurrent-state and deep-context
 errors accumulate naturally.
 
-`kern test e2e-logits` takes explicit CLI flags only; it does not read
-`kern.toml`.
+`kaze test e2e-logits` takes explicit CLI flags only; it does not read
+`kaze.toml`.
 
 ### Record a baseline and its self-noise
 
@@ -75,7 +75,7 @@ Sample a baseline once over a question set (a Parquet file with `source`,
 `messages`, and `tools`, such as a split from `Pegainfer/kern-prompts`):
 
 ```sh
-kern test e2e-logits record \
+kaze test e2e-logits record \
   --manifest base.json \
   --kernels kernels/ \
   --weights <checkpoint-dir> \
@@ -100,7 +100,7 @@ the Parquet file as `noise`: the rounding bar any equivalent candidate lands on.
 Replay the candidate manifest against the recorded baseline:
 
 ```sh
-kern test e2e-logits \
+kaze test e2e-logits \
   --manifest cand.json \
   --kernels kernels/ \
   --weights <checkpoint-dir> \

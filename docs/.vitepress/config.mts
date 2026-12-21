@@ -4,13 +4,13 @@ export default defineConfig({
   srcDir: "site",
   outDir: "../website/dist/docs",
   base: "/docs/",
-  title: "kern",
+  title: "kaze",
   description: "Ship models as verified GPU programs.",
   cleanUrls: true,
   lastUpdated: true,
   metaChunk: true,
   sitemap: {
-    hostname: "https://kern-baa.pages.dev/docs/",
+    hostname: "https://core.kaze-project.org/docs/",
   },
   head: [
     ["meta", { name: "theme-color", content: "#0647ff" }],
@@ -20,7 +20,7 @@ export default defineConfig({
     lineNumbers: true,
   },
   themeConfig: {
-    siteTitle: "KERN■",
+    siteTitle: "KAZE■",
     logoLink: "/docs/getting-started/",
     nav: [
       { text: "Guide", link: "/getting-started/" },
@@ -56,7 +56,7 @@ export default defineConfig({
         text: "Reference",
         items: [
           { text: "Command line", link: "/reference/cli" },
-          { text: "kern.toml", link: "/reference/config" },
+          { text: "kaze.toml", link: "/reference/config" },
           { text: "Manifest schema", link: "/reference/manifest" },
           { text: "Trace format", link: "/reference/traces" },
         ],
@@ -70,11 +70,11 @@ export default defineConfig({
       label: "On this page",
     },
     editLink: {
-      pattern: "https://github.com/pegainfer-project/kern/edit/master/docs/site/:path",
+      pattern: "https://github.com/kaze-project/kaze-core/edit/main/docs/site/:path",
       text: "Edit this page on GitHub",
     },
     socialLinks: [
-      { icon: "github", link: "https://github.com/pegainfer-project/kern" },
+      { icon: "github", link: "https://github.com/kaze-project/kaze-core" },
     ],
     footer: {
       message: "Models ship as verified GPU programs.",

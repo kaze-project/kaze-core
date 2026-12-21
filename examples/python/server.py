@@ -4,7 +4,7 @@ Uses only Python's stdlib `http.server` plus `Executor`. Every model detail —
 buffer names, KV page stride, per-sequence state line tables, prefill vs
 decode/speculative shapes — comes from `Protocol`.
 
-    python3 examples/python/server.py --config /path/to/kern.toml --port 8000
+    python3 examples/python/server.py --config /path/to/kaze.toml --port 8000
 """
 
 from __future__ import annotations

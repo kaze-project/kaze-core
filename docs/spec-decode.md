@@ -1,7 +1,7 @@
-# DSpark 投机解码（`kern run qwen3-4b-dspark`，7 行的 `round`）
+# DSpark 投机解码（`kaze run qwen3-4b-dspark`，7 行的 `round`）
 
 > Qwen3-4B commands and measurements below are historical. The old fixtures
-> and capture scripts are available at [the last core revision](https://github.com/pegainfer-project/kern/tree/8b25c07).
+> and capture scripts are available at [the last core revision](https://github.com/kaze-project/kaze-core/tree/8b25c07).
 > Current dense Qwen3 development lives in [kern-qwen3](https://github.com/pegainfer-project/kern-qwen3);
 > the legacy DSpark path is not part of that repository.
 
@@ -88,6 +88,6 @@ CUDA_VISIBLE_DEVICES=0 tools/capture_qwen3_spec.sh   # -> dumped-kernels/pid<M>/
   dumped-kernels/pid<N>/launches.jsonl dumped-kernels/pid<M>
 # 权重是两个 HF checkpoint 目录（target + draft），fc 按列切块、fused KV
 # 的 cat 都是 manifest 里的 `bind`（tools/qwen_weights.py 写的）
-./target/release/kern run qwen3-4b-dspark --steps 320   # 缺省 7 行 round；--rows 1 是 plain
-./target/release/kern verify examples/qwen3-4b-dspark.json    # 打印协议：fill、forward 形状、emits / count
+./target/release/kaze run qwen3-4b-dspark --steps 320   # 缺省 7 行 round；--rows 1 是 plain
+./target/release/kaze verify examples/qwen3-4b-dspark.json    # 打印协议：fill、forward 形状、emits / count
 ```

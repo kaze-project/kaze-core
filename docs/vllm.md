@@ -1,18 +1,18 @@
-# Running a kern manifest as a vLLM model
+# Running a kaze manifest as a vLLM model
 
 ## Summary
 
-A kern manifest can now run as the model inside an unmodified vLLM (MRv2),
+A kaze manifest can now run as the model inside an unmodified vLLM (MRv2),
 loaded through a plugin. vLLM keeps everything outside the forward pass:
 scheduling, the KV cache and its block pool, CUDA graphs, sampling, the API
-and the profiler endpoint. kern runs the forward pass on memory that vLLM
+and the profiler endpoint. kaze runs the forward pass on memory that vLLM
 allocates.
 
 ```bash
-pip install kern-llm
+pip install kaze-llm
 hf download Pegainfer/kern-qwen38-sm103 --local-dir kern-qwen38
-KERN_MANIFEST=kern-qwen38/manifests/qwen3.8-27b-vllm.json KERN_KERNELS=kern-qwen38/cubins \
-vllm serve Qwen/Qwen3.8-27B --hf-overrides '{"architectures": ["KernForCausalLM"]}' \
+KAZE_MANIFEST=kern-qwen38/manifests/qwen3.8-27b-vllm.json KAZE_KERNELS=kern-qwen38/cubins \
+vllm serve Qwen/Qwen3.8-27B --hf-overrides '{"architectures": ["KazeForCausalLM"]}' \
   --max-num-seqs 128 --max-num-batched-tokens 8192 --enable-prefix-caching \
   -cc '{"mode": 0, "cudagraph_mode": "FULL_DECODE_ONLY"}'
 ```
@@ -22,9 +22,9 @@ vLLM's Qwen3.8 implementation. The weights still come from the Hugging Face
 checkpoint, and the manifest's own bounds cap the scheduler limits.
 
 The point is to close the loop between offline optimization and serving.
-Work on kern is judged offline (`kern test` against a reference, `kern bench`
+Work on kaze is judged offline (`kaze test` against a reference, `kaze bench`
 for where time goes), but production traffic runs on vLLM, whose scheduler
-builds batches that kern's own loop never sees: chunked prefill mixed with
+builds batches that kaze's own loop never sees: chunked prefill mixed with
 decode in one step, decode replayed from vLLM's graphs, KV pages handed out by
 vLLM's allocator. With the plugin, the manifest that passed the offline gate
 is the one serving traffic, so each turn of the loop below starts and ends on
@@ -37,7 +37,7 @@ live traffic:
 2. **Sample.** The plugin already sees every step's shape (program, tokens,
    seqs, context lengths) in vLLM's metadata. It logs a histogram at
    negligible cost.
-3. **Locate.** Step counts × per-shape `kern bench` time gives GPU time by op
+3. **Locate.** Step counts × per-shape `kaze bench` time gives GPU time by op
    and shape, the workload for the turn. An occasional profiler trace checks
    that the offline numbers still predict online time.
 4. **Optimize.** A main agent separates structural work (how a step maps to
@@ -47,15 +47,15 @@ live traffic:
 5. **Merge.** Speedups do not add up, so the main agent folds the results
    into a new base manifest, regenerates the hosted one and benches the whole
    program on the workload.
-6. **Gate.** `kern test` covers every shape the manifest declares, not only
+6. **Gate.** `kaze test` covers every shape the manifest declares, not only
    the frequent ones: agents tuned on a histogram tend to regress the tail.
 
 All six steps now run; [vllm-rsi-example.md](vllm-rsi-example.md) is one
 night of the loop on this model (17% more requests than stock vLLM, −5.3% GPU
-time over three rounds). With `KERN_TRACE=<dir>` the plugin writes one JSON line per step
-(`kern_vllm/trace.py`, about 0.2% of a step's CPU time).
-`python -m kern_vllm.workload <trace>` buckets the steps into a weighted
-`kern bench` workload, and `kern bench` runs the served manifest itself
+time over three rounds). With `KAZE_TRACE=<dir>` the plugin writes one JSON line per step
+(`kaze_vllm/trace.py`, about 0.2% of a step's CPU time).
+`python -m kaze_vllm.workload <trace>` buckets the steps into a weighted
+`kaze bench` workload, and `kaze bench` runs the served manifest itself
 (`Verified::self_hosted`) and prices the traffic in GPU seconds. On a
 5-minute Poisson run (2026-09-26, one GB300) the bench accounts for 294 of
 the 308 s the GPU was busy. The shape distribution is also not fixed: a
@@ -64,10 +64,10 @@ reusing the last histogram.
 
 State as of 2026-09-25, Qwen3.8-27B on one GB300, vLLM `e97573215`:
 
-- **Correct.** Greedy output inside vLLM matches `kern run` token for token,
+- **Correct.** Greedy output inside vLLM matches `kaze run` token for token,
   both eager and under vLLM's full decode CUDA graphs. Concurrent and serial
   runs of 32 prompts diverge only at near-ties (top-1/top-2 margin ≤ 0.25).
-- **Performance is mixed and measured, not tuned.** At low concurrency kern is
+- **Performance is mixed and measured, not tuned.** At low concurrency kaze is
   ahead (decode step 3–5% faster, short-prompt TTFT up to 45% lower). Long
   prefills are a steady 12–14% slower, and at concurrency ≥ 32 native vLLM leads
   (18% more throughput at 128), mostly because this first version runs every
@@ -83,7 +83,7 @@ impl whether it can return the LSE); the Qwen3.8 numbers above are from
 
 - **Multi-rank.** A manifest with a topology runs as one rank per vLLM
   tensor-parallel rank. A 4-layer Kimi-K3 decode manifest (3 KDA + 1 MLA,
-  TP8 / DCP8 / EP8, Lamport all-reduce, from kern-k3-pp-prefill's
+  TP8 / DCP8 / EP8, Lamport all-reduce, from kaze-k3-pp-prefill's
   `k3_vllm.py`) serves over two 4-GPU GB300 nodes, eager and under
   `FULL_DECODE_ONLY` graphs. The manifest has no prefill: one-token prompts
   decode from their first token, longer ones take their cache from vLLM's
@@ -91,7 +91,7 @@ impl whether it can return the LSE); the Qwen3.8 numbers above are from
   [Multi-rank: Kimi-K3 decode](#multi-rank-kimi-k3-decode).
 
 The rest of this note explains why vLLM's model interface can host an external
-runtime at all, then what kern needed on its side.
+runtime at all, then what kaze needed on its side.
 
 ## Why vLLM can host it
 
@@ -163,9 +163,9 @@ cache_config.mamba_page_size_padded = block_size * attn_page_1_token
 
 For Qwen3.8 one GDN layer holds conv `[3][10240]` bf16 plus ssm
 `[48][128][128]` f32, 3,207,168 bytes. vLLM's FlashInfer backend aligns to
-16 tokens and gets 784-token blocks. kern's TRT-LLM-gen attention uses 64-token
+16 tokens and gets 784-token blocks. kaze's TRT-LLM-gen attention uses 64-token
 pages; once the backend declares `[64]`, vLLM itself arrives at 832-token blocks
-and a 3,407,872-byte page. kern's kernels set the block size; vLLM derives the
+and a 3,407,872-byte page. kaze's kernels set the block size; vLLM derives the
 rest.
 
 ### 3. The memory layout is an explicit contract
@@ -213,10 +213,10 @@ class CommonAttentionMetadata:
 ```
 
 A builder whose `build()` returns this object unchanged hands the model the
-block table, slots, sequence lengths and cu_seqlens kern needs. Each GDN group's
+block table, slots, sequence lengths and cu_seqlens kaze needs. Each GDN group's
 builder provides that group's block table, whose column 0 is the sequence's
 state page. Padded rows under full graphs have `seq_lens = 0`, `slot = -1` and
-block 0 (the null block); kern's kernels already skip slot < 0 and line ≤ 0.
+block 0 (the null block); kaze's kernels already skip slot < 0 and line ≤ 0.
 
 ### 5. CUDA graphs capture the stream, not operators
 
@@ -230,22 +230,22 @@ class AttentionCGSupport(Enum):
 Under `FULL_DECODE_ONLY` the runner runs each decode batch size once eagerly,
 then once inside `torch.cuda.graph`. Anything issued on the current stream
 during the forward is recorded, including launches from another stream that
-joins through an event fork/join. So kern's launches land in vLLM's graph with
+joins through an event fork/join. So kaze's launches land in vLLM's graph with
 no PyTorch integration.
 
 ### 6. vLLM never interprets page contents
 
 The block pool allocates, frees and optionally zeroes whole pages. Only prefix
 caching in "align" mode copies state, through copy functions the model
-provides. Whether a GDN page uses kern's internal layout or vLLM's is invisible
+provides. Whether a GDN page uses kaze's internal layout or vLLM's is invisible
 to vLLM. The only things that must agree are strides and page sizes.
 
-## What kern needed
+## What kaze needed
 
 ### Host states in the manifest
 
 A new kind of state: `host` declares memory the host allocates, and the layout
-kern's kernels were written against.
+kaze's kernels were written against.
 
 ```json
 "kv.l3":  {"host": {"dtype": "bf16", "shape": [0, 4, 64, 512], "strides": [131072, 512, 2048, 1]}},
@@ -261,7 +261,7 @@ strides, no overflow), and host states used as a peer's `of` or as an
 ### Runtime: load first, compile at bind
 
 ```rust
-// crates/kern-runtime/src/host.rs
+// crates/kaze-runtime/src/host.rs
 pub fn bind_host(&mut self, regions: &BTreeMap<String, HostRegion>) -> Result<()>;
 pub fn enqueue_after(&self, program: &str, vars: &BTreeMap<String, u64>, stream: u64) -> Result<()>;
 pub fn region(&self, name: &str) -> Result<(u64, u64)>;
@@ -277,21 +277,21 @@ pub fn region(&self, name: &str) -> Result<(u64, u64)>;
   destroys the runtime's own captured graphs. vLLM needs this because it
   allocates the KV cache twice: first a small one to measure graph memory, then
   the real one.
-- `enqueue_after` records an event on the host stream and makes kern's stream
-  wait on it. It then issues the launches, records an event on kern's stream,
+- `enqueue_after` records an event on the host stream and makes kaze's stream
+  wait on it. It then issues the launches, records an event on kaze's stream,
   and makes the host stream wait. Both edges are events, so the same call gets
   recorded into a graph the host is capturing.
 - `region` returns a runtime buffer's address, so the host writes inputs and
   reads outputs with `copy_` in its own stream order (also valid during capture).
 
-### `import kern`
+### `import kaze`
 
-`crates/kern-py` (pyo3, abi3) exposes the runtime's own vocabulary: manifest,
+`crates/kaze-py` (pyo3, abi3) exposes the runtime's own vocabulary: manifest,
 buffers, host states, programs, vars. It contains nothing specific to vLLM or to
 any model. That belongs in the adapter.
 
 ```python
-rt = kern.Runtime(manifest, kernels_dir, [checkpoint_dir], gpu)
+rt = kaze.Runtime(manifest, kernels_dir, [checkpoint_dir], gpu)
 rt.bind_host({"kv.l3": (ptr, "bf16", [B, 4, 64, 512], [131072, 512, 2048, 1]), ...})
 ptr, nbytes = rt.region("token_ids")
 rt.enqueue_after("decode", {"tokens": n, "seqs": n}, torch.cuda.current_stream().cuda_stream)
@@ -302,20 +302,20 @@ the engine's own process group (any gloo `torch.distributed` group whose
 rank `i` is member `i` of every topology group):
 
 ```python
-rt = kern.Runtime(manifest, kernels_dir, [checkpoint_dir], gpu, {"tp": (rank, world)})
-kern.group.connect(rt, m, cpu_group)   # all_gather_object of every rank's offer, then map the peers
+rt = kaze.Runtime(manifest, kernels_dir, [checkpoint_dir], gpu, {"tp": (rank, world)})
+kaze.group.connect(rt, m, cpu_group)   # all_gather_object of every rank's offer, then map the peers
 ...                                    # bind_host
-kern.group.start(rt, m, cpu_group)     # the once programs, then a barrier
+kaze.group.start(rt, m, cpu_group)     # the once programs, then a barrier
 ```
 
 The barrier is not a formality: a rank that has run its `once` setup may push
 into a peer's Lamport stage, and if that peer poisons the stage afterwards
-the data is lost and the reader times out. `kern.host` holds the helpers
+the data is lost and the reader times out. `kaze.host` holds the helpers
 every adapter shares (`region`, `host_region`, `resolve`, `once`).
 
 ### The manifest transform: `qwen38_vllm.py`
 
-kern's manifests are written against kern's own memory plan, so the model
+kaze's manifests are written against kaze's own memory plan, so the model
 needs a hosted variant. The generator, which lives with the model (kern-qwen38,
 `sm103/tools/`), derives it from the base manifest as a
 pure function; nothing is edited by hand. It makes three kinds of change:
@@ -326,26 +326,26 @@ pure function; nothing is edited by hand. It makes three kinds of change:
 - **Boundary.** Programs stop at the hidden states because vLLM samples. A
   separate `head` program computes logits for the rows vLLM picks.
 - **Batch width.** `decode` runs at the width vLLM schedules (up to 128
-  sequences), not the width kern-serve happened to exercise.
+  sequences), not the width kaze-serve happened to exercise.
 
 The base manifest stays the source of truth: optimizations go there and the
 hosted one is regenerated. The generated manifest and the one kernel it adds
 are published with the model's other artifacts in the HF repo
 `Pegainfer/kern-qwen38-sm103`, not checked in. The concrete rewrites (offsets,
 strides, the conv kernel, the fused in_proj) are in
-[qwen38-vllm.md](https://github.com/pegainfer-project/kern/blob/a0101a6e9df2e0f4f670231fca885f7ea3333ddb/docs/qwen38-vllm.md).
+[qwen38-vllm.md](https://github.com/kaze-project/kaze-core/blob/a0101a6e9df2e0f4f670231fca885f7ea3333ddb/docs/qwen38-vllm.md).
 
-### The vLLM plugin: `kern_vllm`
+### The vLLM plugin: `kaze_vllm`
 
 A `vllm.general_plugins` entry point registers the architecture
-`KernForCausalLM`, selected with
-`--hf-overrides '{"architectures": ["KernForCausalLM"]}'`. The model class does
+`KazeForCausalLM`, selected with
+`--hf-overrides '{"architectures": ["KazeForCausalLM"]}'`. The model class does
 four things:
 
 1. **Declares stub layers from the manifest.** It creates one stub layer per host
-   state. A rank-4 `[B, H, N, C]` state becomes a `KernKV` layer
-   (`FullAttentionSpec`), or a `KernMLA` layer (`MLAAttentionSpec`, one head of
-   C) when the state is named `mla.l<i>`. A rank-2 `[B, bytes]` state becomes a `KernState`
+   state. A rank-4 `[B, H, N, C]` state becomes a `KazeKV` layer
+   (`FullAttentionSpec`), or a `KazeMLA` layer (`MLAAttentionSpec`, one head of
+   C) when the state is named `mla.l<i>`. A rank-2 `[B, bytes]` state becomes a `KazeState`
    layer (a `MambaBase` returning a `uint8[bytes]` `MambaSpec`). Their backends
    declare kernel block `[64]`, layout `LBNHC` and `UNIFORM_SINGLE_TOKEN_DECODE`,
    and their builders return the common metadata unchanged. The per-layer views
@@ -356,17 +356,17 @@ four things:
    strides to `bind_host`. On the first bind it also runs the manifest's `once`
    programs, then waits at a barrier of the TP group's gloo `cpu_group` (a
    manifest with a topology joined its peers when the model was built:
-   `kern.group.connect` over that group).
+   `kaze.group.connect` over that group).
 3. **Splits each step into program calls.** A pure decode step is one
    `decode`, which is what vLLM captures. In a mixed step, consecutive
    single-token rows go through `decode` together and each prefill row
    through its own `prefill` call. Each call copies the inputs the manifest
-   declares from vLLM's metadata into kern's regions (`seq_lens` from the
+   declares from vLLM's metadata into kaze's regions (`seq_lens` from the
    DCP-local lengths when vLLM shards the KV), calls `enqueue_after`, and
    copies `hidden` back into vLLM's output buffer. A manifest without
    `prefill` refuses a step with a longer row; its prompts come through a KV
    connector. New requests get their state pages zeroed first, because vLLM
-   does not clear them (it hands a freed page out first) and kern's kernels
+   does not clear them (it hands a freed page out first) and kaze's kernels
    always read an initial state. That includes a one-token prompt, whose first
    step is a decode row; vLLM runs a step that holds a prompt eagerly, so the
    zeroing never sits in a graph. The line table (the input whose domain
@@ -394,7 +394,7 @@ FlashInfer with trtllm-gen decode.
 ### Correctness
 
 - **Standalone.** With torch as the host, emulating vLLM's overlaid per-layer
-  pages and block ids, the 32 greedy tokens equal `kern run` token for token.
+  pages and block ids, the 32 greedy tokens equal `kaze run` token for token.
 - **Inside vLLM.** Eager and with full decode graphs, the same 32 tokens.
 - **Serial vs concurrent.** 32 prompts sent one at a time vs all at once,
   64 tokens each: 18/32 identical. At every divergence the top-1/top-2 logprob
@@ -405,7 +405,7 @@ FlashInfer with trtllm-gen decode.
 
 vllm-bench, random prompts, ignore-eos.
 
-| shape | concurrency | output tok/s, kern / native | TTFT p50 ms | TPOT p50 ms |
+| shape | concurrency | output tok/s, kaze / native | TTFT p50 ms | TPOT p50 ms |
 |---|---|---|---|---|
 | 1024→256 | 1 | 98 / 94 | 51.7 / 64.3 | 10.05 / 10.39 |
 | 1024→256 | 8 | 655 / 638 | 374 / 319 | 10.79 / 11.32 |
@@ -420,13 +420,13 @@ vllm-bench, random prompts, ignore-eos.
 
 | input tokens | 256 | 512 | 1k | 2k | 4k | 8k | 16k | 32k |
 |---|---|---|---|---|---|---|---|---|
-| kern, ms | 24.7 | 32.2 | 51.2 | 90.3 | 169 | 334 | 682 | 1385 |
+| kaze, ms | 24.7 | 32.2 | 51.2 | 90.3 | 169 | 334 | 682 | 1385 |
 | native, ms | 45.2 | 59.1 | 58.9 | 78.9 | 149 | 295 | 601 | 1241 |
 
 Reading these, not yet profiled:
 
 - **Fixed overhead.** Short prompts and low-concurrency decode are faster in
-  kern, consistent with lower fixed overhead per step.
+  kaze, consistent with lower fixed overhead per step.
 - **Prefill kernels.** From 2k to 32k tokens the prefill ratio stays at
   1.12–1.14, which points at the prefill kernels, not scheduling or the bridge.
   The bridge adds on the order of 150 small torch ops per step, negligible at
@@ -440,7 +440,7 @@ Reading these, not yet profiled:
 2026-10-06, one GB300. `prefill` takes `seqs` sequences of any lengths, so
 the plugin packs a step's prefill rows into one call (see
 `qwen38-vllm.md`, linked above). Calling it once per sequence is bit-identical to the
-previous manifest (`kern test` PASS at every span); packed and per-sequence
+previous manifest (`kaze test` PASS at every span); packed and per-sequence
 calls agree up to bf16 noise from the GEMM's row count, and greedy output
 inside vLLM diverges only at margins ≤ 0.125.
 
@@ -452,7 +452,7 @@ Packed vs one call per sequence, same manifest, empty cache:
 
 Each call re-reads the weights (about 12 ms), so the gain is in many short
 prefills per step. AgentX replay (`inferencex-agentx-mvp`, seed 20260925),
-same kern wheel, per-sequence vs packed:
+same kaze wheel, per-sequence vs packed:
 
 | concurrency | requests | output tok/s | TTFT p50 ms | steps with ≥ 2 prefill rows |
 |---|---|---|---|---|
@@ -466,17 +466,17 @@ at a time, and at 64 the KV pool cannot hold the agents' contexts (cache hit
 ### Multi-rank: Kimi-K3 decode
 
 2026-10-13, two 4-GPU GB300 nodes over MNNVL, vLLM main `12b005eef` (its
-prebuilt aarch64 wheel, torch 2.13 cu130). The manifest is kern-k3-pp-prefill's
+prebuilt aarch64 wheel, torch 2.13 cu130). The manifest is kaze-k3-pp-prefill's
 D step cut to 4 layers (`gen_stage.py --layers 4 --tp 8 --experts 896
 --peer-ar`: KDA layers 0–2, MLA layer 3, MoE in layers 1–3, Lamport
 all-reduce, no NCCL op) and moved onto vLLM's memory by its `k3_vllm.py`.
 vLLM runs `-tp 8 -dcp 8 --nnodes 2`, `--max-num-seqs 64
 --max-num-batched-tokens 64`, bf16 KV, prefix caching off, eager or
-`FULL_DECODE_ONLY` (capture sizes 1, 2, 4, …, 64), with `KERN_CHECK_ERRORS=1`.
+`FULL_DECODE_ONLY` (capture sizes 1, 2, 4, …, 64), with `KAZE_CHECK_ERRORS=1`.
 
 - **Spec.** vLLM sizes the hybrid cache as the transform assumed: 768-token
   blocks, the KDA page padded 8.68% to 884,736 B, 64-token kernel blocks for
-  `KERN_MLA`. Every rank's `bind_host` admits the views.
+  `KAZE_MLA`. Every rank's `bind_host` admits the views.
 - **Ranks.** Every rank loads its slice, trades offers over the TP group's
   gloo group, runs `tp_init` and `load` and meets the others at the barrier.
   Every step, eager and replayed, ends with the error word 0 on every rank;
@@ -497,15 +497,15 @@ vLLM runs `-tp 8 -dcp 8 --nnodes 2`, `--max-num-seqs 64
   read it, indexes the MLA view, split into 64-token kernel blocks, with
   manager block ids. Fine for timing a decode step, not for agreement.
 
-Scripts, logs and the gate table: `~/bench_results/2026-10-13-kern-vllm-k3-probe`.
+Scripts, logs and the gate table: `~/bench_results/2026-10-13-kaze-vllm-k3-probe`.
 
 The full 93-layer D step (`gen_stage.py --layers 93 --tp 8 --experts 896
 --max-ctx 327680 --seqs 64 --peer-ar`, then `k3_vllm.py`) serves the same
-way, kern loading its weights from files in 2 minutes, with
+way, kaze loading its weights from files in 2 minutes, with
 `--gpu-memory-utilization 0.93` leaving 61.9 GiB of KV a rank:
 
 - **Teacher-forced.** The greedy tokens of 33 one-token prompts (graph run)
-  and 31 (eager run), 32 each, fed through kern-k3-pp-prefill's `k3_step` on
+  and 31 (eager run), 32 each, fed through kaze-k3-pp-prefill's `k3_step` on
   the same manifest without the host transform: top-1 agrees at 97.3% and
   96.9% of positions. At every disagreement `k3_step`'s own top-1/top-2
   margin is ≤ 0.47; at two of them vLLM's side is confident (2.43, 2.07)
@@ -514,16 +514,16 @@ way, kern loading its weights from files in 2 minutes, with
 - **Decode A/B** against vLLM's own Kimi-K3 forward, same venv and flags
   (`-tp 8 -dcp 8`, bf16 KV, `FULL_DECODE_ONLY`), the context from
   `DecodeBenchConnector` with `startup_fill`, each point one closed batch of
-  256 tokens a request. TPOT p50 in ms, kern / the better of vLLM's EP8 and
+  256 tokens a request. TPOT p50 in ms, kaze / the better of vLLM's EP8 and
   MoE-TP layouts: 1 × 8k 12.65 / 9.98 (TP), 8 × 8k 15.59 / 14.56 (TP),
   32 × 8k 22.94 / 24.08 (TP), 64 × 8k 30.08 / 32.30 (EP), 32 × 32k
-  23.76 / 23.66 (TP). kern's D takes at most 64 rows a step, so 128 × 8k is
+  23.76 / 23.66 (TP). kaze's D takes at most 64 rows a step, so 128 × 8k is
   vLLM's alone (43.10, EP). The cache is a constant fill, and the KDA state
-  starts at 0 on kern's u8 pages against 0.015 on vLLM's: layer 92's expert
+  starts at 0 on kaze's u8 pages against 0.015 on vLLM's: layer 92's expert
   loads at 32 × 8k differ (Jensen–Shannon 0.14 bit) but balance across eight
   EP ranks about the same (max / mean 1.20 against 1.23).
 
-Scripts, logs and both tables: `~/bench_results/2026-10-13-kern-vllm-k3-ab`.
+Scripts, logs and both tables: `~/bench_results/2026-10-13-kaze-vllm-k3-ab`.
 
 ## Limits
 
@@ -544,5 +544,5 @@ Scripts, logs and both tables: `~/bench_results/2026-10-13-kern-vllm-k3-ab`.
   `positions`, `slot_mapping`, `seq_lens`, `cu_seqlens_q`, `block_table`,
   `hidden`, `head_in`, `logits`; the line table by its domain) and programs
   likewise (`prefill`, `decode`, `head`), as documented at the top of
-  `crates/kern-py/python/kern_vllm/model.py`. Another model needs a transform that
+  `crates/kaze-py/python/kaze_vllm/model.py`. Another model needs a transform that
   produces the same contract.

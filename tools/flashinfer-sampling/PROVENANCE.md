@@ -50,7 +50,7 @@ the chain's token.
 The kernels draw from Philox with `curand_init(seed[row], blockIdx.x, offset[row])`:
 the row's place in the batch is the subsequence. Two runs of the same batch
 give the same tokens; the same request at another row of another batch does
-not. kern-serve stages `seed` from the request (one drawn at admission
+not. kaze-serve stages `seed` from the request (one drawn at admission
 without) and `offset` from the row's position, and promises replay at the
 same batch layout, nothing across layouts.
 

@@ -1,17 +1,18 @@
 <p align="center">
-  <img src="docs/assets/logo.svg" width="320" alt="kern">
+  <img src="docs/assets/kaze-logo-dark.svg#gh-dark-mode-only" width="240" alt="kaze">
+  <img src="docs/assets/kaze-logo-light.svg#gh-light-mode-only" width="240" alt="kaze">
 </p>
 
 <h1 align="center">Built by agents. Built for agents.</h1>
 
 <h3 align="center">
-  kern lets agents change the whole inference stack, fast and safely,<br>
+  kaze lets agents change the whole inference stack, fast and safely,<br>
   so every model, every workload and every GPU gets a high-performance engine of its own.
 </h3>
 
 <p align="center">
-  <a href="https://kern-baa.pages.dev/">Website</a> ·
-  <a href="https://kern-baa.pages.dev/docs/getting-started/">Quick start</a> ·
+  <a href="https://core.kaze-project.org/">Website</a> ·
+  <a href="https://core.kaze-project.org/docs/getting-started/">Quick start</a> ·
   <a href="docs/README.md">Docs</a>
 </p>
 
@@ -21,8 +22,8 @@
 
 - [**One night, 17% more requests than vLLM.**](docs/vllm-rsi-example.md) Agents optimized Qwen3.8-27B on live Claude Code traffic, three rounds, no human in between.
 - [**The same engine in SGLang, 10.5% more requests.**](docs/sglang.md) The overnight manifest, rewritten for SGLang's memory layout.
-- [**A new model family in one session.**](https://kern-baa.pages.dev/qwen38/) Qwen3.8-27B plus its speculative draft in under 2.5 hours, one human intervention.
-- [**A kernel set from six agents in parallel.**](https://github.com/pegainfer-project/kern-k3-pp-prefill/blob/main/docs/k3-kernel-abi.md) K3 decode kernels against a written ABI, step time 37.2 → 29.3 ms.
+- [**A new model family in one session.**](https://core.kaze-project.org/qwen38/) Qwen3.8-27B plus its speculative draft in under 2.5 hours, one human intervention.
+- [**A kernel set from six agents in parallel.**](https://github.com/kaze-project/kaze-k3-pp-prefill/blob/main/docs/k3-kernel-abi.md) K3 decode kernels against a written ABI, step time 37.2 → 29.3 ms.
 - [**An engine per GPU.**](docs/registry.md) DeepSeek-V4.1-Flash ships separate manifests for GB300 and HGX B300.
 - [**Full-size models across GPUs and trays.**](docs/serve.md) DeepSeek-V4.1-Flash at EP4, full-size K3 prefill across eight pipeline stages.
 
@@ -49,7 +50,7 @@ there are three ways to make it:
   head count is that, and the dtype is something else, unless parallelism is
   on, or a flag says otherwise. Good luck.
 
-kern splits engine from model. The engine contains no model and rarely
+kaze splits engine from model. The engine contains no model and rarely
 changes. The model, parallelism included, ships as three things:
 
 ```
@@ -61,13 +62,13 @@ weights           the model's own Hugging Face checkpoint
 **A model is not code to merge. It is a package you own.**
 
 Your K3-on-NVL72 engine is your repo, like
-[kern-k3-pp-prefill](https://github.com/pegainfer-project/kern-k3-pp-prefill).
+[kaze-k3-pp-prefill](https://github.com/kaze-project/kaze-k3-pp-prefill).
 No review queue, no rebase, no "it depends." For an agent, that repo is the
 whole world.
 
 ## Architecture
 
-![kern architecture: your package is verified, then run inside a host or examined by the harness](docs/figures/architecture.svg)
+![kaze architecture: your package is verified, then run inside a host or examined by the harness](docs/figures/architecture.svg)
 
 ### The manifest
 
@@ -135,16 +136,16 @@ an agent iterates against.
 
 ### The runtime
 
-`kern-runtime` loads a verified manifest, allocates, binds weights, lowers
+`kaze-runtime` loads a verified manifest, allocates, binds weights, lowers
 each program to a flat launch list and replays it, captured as a CUDA graph
 per shape bucket where it can. The binary links no CUDA library; it dlopens
 the driver and cuBLAS on first use. Nothing in it branches on a model.
 
-`kern-pool` makes every decision about state memory as pure host code and
+`kaze-pool` makes every decision about state memory as pure host code and
 returns it as a plan the runtime executes, so the bookkeeping is tested
 without a GPU. It does two things.
 
-![kern-pool page sharing: a lease writes its pages, retiring freezes them in place as a checkpoint, and a request with the same prefix shares the whole pages and copies only the partial one](docs/figures/pool.svg)
+![kaze-pool page sharing: a lease writes its pages, retiring freezes them in place as a checkpoint, and a request with the same prefix shares the whole pages and copies only the partial one](docs/figures/pool.svg)
 
 **It shares prefixes by page.** A request leases the pages its worst case
 needs and a state slot, all or nothing. When it ends, its pages freeze in
@@ -167,7 +168,7 @@ caller's capacity, not a number the manifest fixes.
 
 ### The harness
 
-`kern test` takes a reference manifest A and a candidate B. It diffs them
+`kaze test` takes a reference manifest A and a candidate B. It diffs them
 call by call, then records A on a seeded workload, keeping each span's
 inputs and the bytes it wrote. B replays span by span from A's own inputs,
 so each comparison covers exactly one span's write set, against a noise
@@ -175,10 +176,10 @@ floor measured by replaying A against itself. End to end it compares logits
 by per-row KL and tells near-ties from real flips by the top-1/top-2 margin.
 The verdict is one line and an exit code: 0 pass, 1 fail, 2 inconclusive.
 
-`kern bench` takes a workload of shapes (sequences × rows × context) and
+`kaze bench` takes a workload of shapes (sequences × rows × context) and
 attributes time to every call inside the real program, read off the
-kernels' own timestamps. `kern workload` turns a server's traced steps into one, so a change is
-priced in GPU seconds on the traffic actually served. `kern cut` slices a manifest into pipeline stages by
+kernels' own timestamps. `kaze workload` turns a server's traced steps into one, so a change is
+priced in GPU seconds on the traffic actually served. `kaze cut` slices a manifest into pipeline stages by
 liveness, each stage a manifest whose inputs are the previous stage's
 outputs.
 
@@ -188,10 +189,10 @@ running twice and diffing is a test.
 
 ### Hosts
 
-`kern-serve` is kern's own server: continuous batching, an OpenAI-compatible
+`kaze-serve` is kaze's own server: continuous batching, an OpenAI-compatible
 API, a prefix cache, sessions that sleep to host memory, and EP, TP and
-pipeline stages across trays. kern also runs as the model inside vLLM or
-SGLang: the host allocates the KV and state pools, kern checks their layout
+pipeline stages across trays. kaze also runs as the model inside vLLM or
+SGLang: the host allocates the KV and state pools, kaze checks their layout
 against the manifest's `host` states, and launches enqueue on the host's
 stream, inside its CUDA graphs. Scheduling, caching and sampling stay with
 the host; the forward pass is the manifest.
@@ -207,9 +208,9 @@ fair game: which kernel runs each op, where the fusion boundaries are, how a
 step maps to launches, how the model splits across GPUs, how speculative
 decoding composes its rounds.
 
-**Fast.** A changed manifest is type-checked in milliseconds. `kern test`
+**Fast.** A changed manifest is type-checked in milliseconds. `kaze test`
 replays it against a reference span by span and returns a verdict in
-seconds. `kern bench` says where the time goes on the shapes your service
+seconds. `kaze bench` says where the time goes on the shapes your service
 actually sees, not on one representative batch.
 
 **Safe.** Zero trust: every kernel is pinned by SHA-256, every buffer it
@@ -236,79 +237,81 @@ Output: byte-identical.
 ## Try it
 
 ```bash
-curl -fsSL https://kern-baa.pages.dev/install.sh | sh   # Linux x86_64 / aarch64, one binary
-kern --version                                          # kern 0.5.0 (<commit>, cuda 13.3)
+curl -fsSL https://core.kaze-project.org/install.sh | sh   # Linux x86_64 / aarch64, one binary
+kaze --version                                          # kaze 0.5.0 (<commit>, cuda 13.3)
 ```
 
-The [quick start](https://kern-baa.pages.dev/docs/getting-started/) runs
+The [quick start](https://core.kaze-project.org/docs/getting-started/) runs
 Qwen3.8-27B from the published kernels and the checkpoint you already have,
 plain and with its DFlash2 draft, in four commands. The binary links no CUDA
 library; it needs an NVIDIA driver for CUDA 13 (r580+) and cuBLAS 13 on the
-loader path. `KERN_VERSION` pins a release, `KERN_INSTALL_DIR` picks the
+loader path. `KAZE_VERSION` pins a release, `KAZE_INSTALL_DIR` picks the
 directory (default `~/.local/bin`).
 
 Dense Qwen3 (including Qwen3-4B) lives in
 [**kern-qwen3**](https://github.com/pegainfer-project/kern-qwen3), with its own
 kernel builds, manifest generator, and sampling checks.
 
-From source, with a `kern.toml` that names the target's manifest, kernels and
-checkpoint ([Run a model](https://kern-baa.pages.dev/docs/guides/run-a-model)
+From source, with a `kaze.toml` that names the target's manifest, kernels and
+checkpoint ([Run a model](https://core.kaze-project.org/docs/guides/run-a-model)
 writes one for the published Qwen3.8 package):
 
 ```bash
 cargo build --release
-./target/release/kern run qwen3.8-27b --steps 320                  # generate
-./target/release/kern test qwen3.8-27b                             # verdict for a change: exit 0 PASS / 1 FAIL / 2 INCONCLUSIVE
-./target/release/kern bench qwen3.8-27b --workload tools/profiles/quick.toml --out quick.json
-./target/release/kern server qwen3.8-27b --port 8000               # OpenAI-compatible server
+./target/release/kaze run qwen3.8-27b --steps 320                  # generate
+./target/release/kaze test qwen3.8-27b                             # verdict for a change: exit 0 PASS / 1 FAIL / 2 INCONCLUSIVE
+./target/release/kaze bench qwen3.8-27b --workload tools/profiles/quick.toml --out quick.json
+./target/release/kaze server qwen3.8-27b --port 8000               # OpenAI-compatible server
 ```
 
 Inside vLLM, the manifest is the model and vLLM keeps everything else:
 
 ```bash
-pip install kern-llm
+pip install kaze-llm
 hf download Pegainfer/kern-qwen38-sm103 --local-dir kern-qwen38
-KERN_MANIFEST=kern-qwen38/manifests/qwen3.8-27b-vllm.json KERN_KERNELS=kern-qwen38/cubins \
-vllm serve Qwen/Qwen3.8-27B --hf-overrides '{"architectures": ["KernForCausalLM"]}'
+KAZE_MANIFEST=kern-qwen38/manifests/qwen3.8-27b-vllm.json KAZE_KERNELS=kern-qwen38/cubins \
+vllm serve Qwen/Qwen3.8-27B --hf-overrides '{"architectures": ["KazeForCausalLM"]}'
 ```
 
-SGLang works the same way through `kern_sglang`, in the same package: [docs/sglang.md](docs/sglang.md).
-`kern <cmd> --help` lists the flags; `crates/kern-run/src/config.rs`
-documents `kern.toml`.
+SGLang works the same way through `kaze_sglang`, in the same package: [docs/sglang.md](docs/sglang.md).
+`kaze <cmd> --help` lists the flags; `crates/kaze-run/src/config.rs`
+documents `kaze.toml`.
 
 ## Supported models
 
-Every model kern serves lives in a repository of its own under
-[pegainfer-project](https://github.com/pegainfer-project): the generator that
+Every model kaze serves lives in a repository of its own under
+[kaze-project](https://github.com/kaze-project): the generator that
 writes its manifests, the kernel sources and builds it pins, and the records
-of how it was brought up, each pinned to the kern commit it generates
-against. kern stays model-agnostic.
+of how it was brought up, each pinned to the kaze commit it generates
+against. kaze stays model-agnostic.
 
 | Model | Repository | How it is served |
 | --- | --- | --- |
-| Kimi-K3, full size (896 experts) | [kern-k3-pp-prefill](https://github.com/pegainfer-project/kern-k3-pp-prefill) | P/D on `kern-serve`: prefill as eight pipeline stages, decode as TP8 / EP8 / DCP8 groups. One prefill pipeline with two decode groups on 24 GB300s served the AgentX 256k workload at 64 concurrent sessions: ITL p50 23.4 ms, 103.5 output tok/s per GPU (2026-10-11) |
-| Kimi-K3.1 Pro | [kern-k31](https://github.com/pegainfer-project/kern-k31) | P/D on `kern-serve` as K3, with DeepSeek-V3.2-style sparse attention on its 24 MLA layers; decode at TP8 / DCP8, experts EP2 x TP4. Its decode also runs as the model inside an unmodified SGLang |
+| Kimi-K3, full size (896 experts) | [kaze-k3-pp-prefill](https://github.com/kaze-project/kaze-k3-pp-prefill) | P/D on `kaze-serve`: prefill as eight pipeline stages, decode as TP8 / EP8 / DCP8 groups. One prefill pipeline with two decode groups on 24 GB300s served the AgentX 256k workload at 64 concurrent sessions: ITL p50 23.4 ms, 103.5 output tok/s per GPU (2026-10-11) |
+| Kimi-K3.1 Pro | [kern-k31](https://github.com/pegainfer-project/kern-k31) | P/D on `kaze-serve` as K3, with DeepSeek-V3.2-style sparse attention on its 24 MLA layers; decode at TP8 / DCP8, experts EP2 x TP4. Its decode also runs as the model inside an unmodified SGLang |
 | GLM-5.3 | [kern-glm53](https://github.com/pegainfer-project/kern-glm53) | Packed prefill (up to 16 sequences and 16k rows a call, 1M context) as four pipeline stages, one GPU each |
-| DeepSeek V4.1 Flash | [kern-dsv41-flash](https://github.com/pegainfer-project/kern-dsv41-flash) | One GB300 tray as DP4 attention + EP4 MoE on `kern-serve`: `prefill`, `decode_batch` and a five-draft/six-verify `round`; every kernel builds from a clone to its pinned hash |
-| Qwen3.8-27B, with its DFlash2 draft | kern-qwen38, published as [Pegainfer/kern-qwen38-sm103](https://huggingface.co/Pegainfer/kern-qwen38-sm103) | One GPU on `kern-serve`, or as the model inside vLLM or SGLang |
+| DeepSeek V4.1 Flash | [kaze-dsv41-flash](https://github.com/kaze-project/kaze-dsv41-flash) | One GB300 tray as DP4 attention + EP4 MoE on `kaze-serve`: `prefill`, `decode_batch` and a five-draft/six-verify `round`; every kernel builds from a clone to its pinned hash |
+| Ling-3.0-Flash-FP4 | [kaze-ling3-flash](https://github.com/kaze-project/kaze-ling3-flash) | Single-GPU GB10 (`sm_121a`) zero-JIT schema v7 package with hybrid KDA + Gated MLA, MXFP4 MoE, load-time compression, and dynamic `M = 4` speculative tree |
+| Qwen4-35B-A3B-NVFP4 + DFlash2 | [kaze-qwen4-35b](https://github.com/kaze-project/kaze-qwen4-35b) | Single-GPU GB10 (`sm_121a`) zero-JIT schema v7 package with native 1M context, load-time weight compression, per-head FP8 KV, and dynamic `M = 8` speculative tree |
+| Qwen3.8-27B, with its DFlash2 draft | kern-qwen38, published as [Pegainfer/kern-qwen38-sm103](https://huggingface.co/Pegainfer/kern-qwen38-sm103) | One GPU on `kaze-serve`, or as the model inside vLLM or SGLang |
 
 ## Inside
 
 The wire format is one JSON Schema, generated from the code and
 golden-checked in CI:
 [`schema/manifest-v7.schema.json`](schema/manifest-v7.schema.json)
-· [rendered](https://kern-baa.pages.dev/schema/).
+· [rendered](https://core.kaze-project.org/schema/).
 
 | Path | What it is |
 | --- | --- |
-| `crates/kern-manifest` | Schema and verifier (pure, no CUDA) |
-| `crates/kern-pool` | KV pages, state slots, prefix cache (pure, no CUDA) |
-| `crates/kern-runtime` | The executor: fetch, verify, allocate, CUDA graphs |
-| `crates/kern-test` | The `kern test` harness: diff, tap, noise floor, fuzz, perf, verdict (pure, no CUDA) |
-| `crates/kern-trace` | The trace on disk: a rank's kernels and steps as Parquet |
-| `crates/kern-run` | The `kern` binary: `run`, `test`, `bench`, `server`, `verify`, `cut`, `kernels` |
-| `crates/kern-serve` | Continuous batching and the OpenAI-compatible endpoint |
-| `crates/kern-py` | `pip install kern-llm`: `import kern`, and the vLLM and SGLang plugins |
+| `crates/kaze-manifest` | Schema and verifier (pure, no CUDA) |
+| `crates/kaze-pool` | KV pages, state slots, prefix cache (pure, no CUDA) |
+| `crates/kaze-runtime` | The executor: fetch, verify, allocate, CUDA graphs |
+| `crates/kaze-test` | The `kaze test` harness: diff, tap, noise floor, fuzz, perf, verdict (pure, no CUDA) |
+| `crates/kaze-trace` | The trace on disk: a rank's kernels and steps as Parquet |
+| `crates/kaze-run` | The `kaze` binary: `run`, `test`, `bench`, `server`, `verify`, `cut`, `kernels` |
+| `crates/kaze-serve` | Continuous batching and the OpenAI-compatible endpoint |
+| `crates/kaze-py` | `pip install kaze-llm`: `import kaze`, and the vLLM and SGLang plugins |
 | `tools/` | Capture, kernel mining, the kernel registry's tooling, the Qwen generators, the toy and e2e gates |
 | `examples/` | Generated manifests, the artifact a provider ships |
 

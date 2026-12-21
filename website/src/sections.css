@@ -1169,7 +1169,7 @@ footer h2 {
   color: var(--muted);
 }
 
-.lane-kern .lane-label {
+.lane-kaze .lane-label {
   color: var(--blue);
 }
 
@@ -1196,7 +1196,7 @@ footer h2 {
   font-family: "DM Mono", monospace;
 }
 
-.lane-kern .lane-steps i {
+.lane-kaze .lane-steps i {
   border: 2px solid var(--ink);
   color: var(--ink);
   font-weight: 500;

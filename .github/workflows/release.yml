@@ -1,12 +1,12 @@
 name: Release
 
-# A tag `vX.Y.Z` on master builds `kern` and `kern-serve` for Linux x86_64
-# and aarch64 on Ubuntu 24.04 and the `kern-llm` wheel (abi3, manylinux
+# A tag `vX.Y.Z` on main builds `kaze` and `kaze-serve` for Linux x86_64
+# and aarch64 on Ubuntu 24.04 and the `kaze-llm` wheel (abi3, manylinux
 # 2.28) for both, proves each starts there without a CUDA toolkit, and
 # publishes a GitHub release with the archives, the wheels, one SHA256SUMS,
 # the installer and build provenance, then the wheels to PyPI by trusted
 # publishing: no token, PyPI trusts this workflow in the `pypi`
-# environment. A pull request that touches this pipeline or kern-py runs
+# environment. A pull request that touches this pipeline or kaze-py runs
 # the builds and checks, never the publish. The GPU gate is manual and
 # comes after: docs/release.md.
 
@@ -17,7 +17,7 @@ on:
     paths:
       - ".github/workflows/release.yml"
       - "scripts/**"
-      - "crates/kern-py/**"
+      - "crates/kaze-py/**"
   workflow_dispatch:
 
 permissions:
@@ -49,7 +49,7 @@ jobs:
         id: version
         run: |
           set -euo pipefail
-          version=$(cargo pkgid -p kern-run | sed 's/.*[@#]//')
+          version=$(cargo pkgid -p kaze-run | sed 's/.*[@#]//')
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
             echo "::error::tag $GITHUB_REF_NAME does not match workspace version $version"
             exit 1
@@ -61,14 +61,14 @@ jobs:
 
       - name: Build
         run: |
-          KERN_COMMIT=${GITHUB_SHA::7} cargo build --release --locked -p kern-run -p kern-serve
+          KAZE_COMMIT=${GITHUB_SHA::7} cargo build --release --locked -p kaze-run -p kaze-serve
 
       - name: Package and check
         run: scripts/package_release.sh "${{ steps.version.outputs.version }}" "${{ matrix.target }}" dist
 
       - uses: actions/upload-artifact@v4
         with:
-          name: kern-${{ matrix.target }}
+          name: kaze-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
           retention-days: 3
@@ -93,7 +93,7 @@ jobs:
       - name: Build
         uses: PyO3/maturin-action@v1
         with:
-          working-directory: crates/kern-py
+          working-directory: crates/kaze-py
           manylinux: "2_28"
           maturin-version: v1.14.1
           args: --release --locked --out ../../wheels
@@ -164,23 +164,23 @@ jobs:
             exit 1
           fi
           cat >notes.md <<EOF
-          Prebuilt \`kern\` for Linux x86_64 and aarch64, glibc 2.39 or newer (Ubuntu 24.04).
+          Prebuilt \`kaze\` for Linux x86_64 and aarch64, glibc 2.39 or newer (Ubuntu 24.04).
           Needs an NVIDIA driver that supports CUDA 13 (r580 or newer) and cuBLAS 13 on the
           loader path; no toolkit, no Python.
 
-          Install the latest release, or this one with \`KERN_VERSION=$GITHUB_REF_NAME\`:
+          Install the latest release, or this one with \`KAZE_VERSION=$GITHUB_REF_NAME\`:
 
-              curl -fsSL https://kern-baa.pages.dev/install.sh | sh
+              curl -fsSL https://core.kaze-project.org/install.sh | sh
 
           The Python runtime and the vLLM and SGLang plugins, for Python 3.10 or newer and
           glibc 2.28 or newer:
 
-              pip install kern-llm==$VERSION
+              pip install kaze-llm==$VERSION
           EOF
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
-            --title "kern $VERSION" \
+            --title "kaze $VERSION" \
             --notes-file notes.md \
             --generate-notes
 

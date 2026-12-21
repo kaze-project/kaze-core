@@ -1,6 +1,6 @@
 # tools/gate: an accuracy gate over HTTP only
 
-The gate checks an OpenAI completions endpoint by comparing its answers, token by token, with a **recording**: a trusted build's answers, each position holding its token and top 20 logprobs. A check needs only the candidate's URL and the recording file. It does not start a server or run `kern run`, and the trusted build does not need to be online. The trusted build can be the last kern-serve that passed, or vLLM / SGLang serving the same model (both have `/tokenize` and `logprobs`).
+The gate checks an OpenAI completions endpoint by comparing its answers, token by token, with a **recording**: a trusted build's answers, each position holding its token and top 20 logprobs. A check needs only the candidate's URL and the recording file. It does not start a server or run `kaze run`, and the trusted build does not need to be online. The trusted build can be the last kaze-serve that passed, or vLLM / SGLang serving the same model (both have `/tokenize` and `logprobs`).
 
 ```
 # 1. Record the trusted endpoint once, one request at a time (Qwen3.8-27B on one GPU: about 10 minutes)
@@ -9,7 +9,7 @@ python3 tools/gate/record.py --url http://127.0.0.1:8000 --corpus <text files> -
 #    Use several seeds, on the tier you will check with.
 python3 tools/gate/check.py --url http://127.0.0.1:8000 --record ref.json.gz --out cal/ --calibrate --tier full --seed 1 \
     --max-seqs 128 --slots 258
-#    (with kern-serve, score.py restarts it for every run: score.py ... --calibrate --tier full --seeds 1 2 3 -- trusted.json)
+#    (with kaze-serve, score.py restarts it for every run: score.py ... --calibrate --tier full --seeds 1 2 3 -- trusted.json)
 # 3. Check a candidate
 python3 tools/gate/check.py --url http://127.0.0.1:8001 --record ref.json.gz --out out/ --tier fast \
     --max-seqs 128 --slots 258 --manifest candidate.json [--exact | --changed] [--fail-fast]
@@ -78,13 +78,13 @@ This way a bug that only one length or one state slot reaches is not averaged aw
 ### Errors and missing logprobs
 
 - A timeout, an HTTP error or a wrong length is a FAIL. The first timed-out request ends the check: the server is taken to be hung.
-- A candidate that refuses logprobs with an HTTP 400 (kern-serve's pp / dp modes and speculative or widened plans, or a third-party endpoint) is compared by tokens only: near-ties use the recording's top 20, and drift is not judged. `summary.json` reports how many comparisons were `scored`. An endpoint that scored some answers and then stops (kern-serve's greedy self-check, below, firing, say) is a FAIL of its own, at the first answer that came back without scores.
+- A candidate that refuses logprobs with an HTTP 400 (kaze-serve's pp / dp modes and speculative or widened plans, or a third-party endpoint) is compared by tokens only: near-ties use the recording's top 20, and drift is not judged. `summary.json` reports how many comparisons were `scored`. An endpoint that scored some answers and then stops (kaze-serve's greedy self-check, below, firing, say) is a FAIL of its own, at the first answer that came back without scores.
 
 `check.py` exits 0 when everything passed, 1 on a FAIL, and 2 when it judged nothing (a bad flag, an uncalibrated recording). `summary.json` also names the recording it was judged against (`record.sha256`, its number of calibrations, `tie`). Calibration refuses to save a run that had a FAIL, since every bound is a maximum over runs and would only widen.
 
-## kern-serve's logprobs
+## kaze-serve's logprobs
 
-`logprobs` / `top_logprobs` (up to 20) and `return_tokens_as_token_ids` work under the group scheduler (`KernScheduler`). The scores come from the logits buffer the draw reads. After the program runs, the asked rows are copied back, and the host computes log-softmax, the top k and the rank. The device program is the same as without logprobs.
+`logprobs` / `top_logprobs` (up to 20) and `return_tokens_as_token_ids` work under the group scheduler (`KazeScheduler`). The scores come from the logits buffer the draw reads. After the program runs, the asked rows are copied back, and the host computes log-softmax, the top k and the rank. The device program is the same as without logprobs.
 
 The protocol finds the buffer by itself: the `[sequences, vocab]` float input of the call that writes the `tokens` output, which no later call writes, at any offset. `vocab` is the rows of the table the tokens' domain `index_into`s. A manifest that names no table (Inkling-2-Mini, Kimi-K3) has the buffer found by shape: the one such float input whose rows are wider than the domain's `max`. A domain without a constant `max` gets no guess. A guess can be wrong, so on every greedy request with logprobs the drawn token must score highest in its row (ties allowed). If it does not, the request fails with an error, and from then on the server refuses logprobs: every request still asking for them fails, and new ones get a 400. The check proves the argmax only. A monotone transform fused into the draw (a softcap, a temperature) keeps the order, so scores taken before it pass the check with the wrong scale. For a manifest where it finds none, or a speculative or widened plan, the endpoint refuses logprobs with a 400. `prompt_logprobs` is always refused, because prefill computes lm_head only for the last row.
 
@@ -94,11 +94,11 @@ The protocol finds the buffer by itself: the `[sequences, vocab]` float input of
 - 11 historical bug classes (M01–M11);
 - 6 doses of each attention's softmax scale (G-dec / G-pre ×1.003 … ×2.0), which show how small a numeric change the gate sees.
 
-`score.py` serves each candidate with kern-serve, runs the check, and stops the server. It reports when the candidate was caught, in seconds from the server's start, weights included. A check that does not finish counts as caught.
+`score.py` serves each candidate with kaze-serve, runs the check, and stops the server. It reports when the candidate was caught, in seconds from the server's start, weights included. A check that does not finish counts as caught.
 
 ```
 python3 tools/gate/mutants.py qwen3.8-27b.json mutants/
-python3 tools/gate/score.py --kern-serve target/release/kern-serve --kernels <cubins> --weights <ckpt> \
+python3 tools/gate/score.py --kaze-serve target/release/kaze-serve --kernels <cubins> --weights <ckpt> \
     --record ref.json.gz --out score/ --gpu 0 --max-seqs 128 --slots 258 --seeds 41 42 43 -- mutants/*.json qwen3.8-27b.json
 ```
 

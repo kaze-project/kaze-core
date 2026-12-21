@@ -1,4 +1,4 @@
-"""Pure-Python single-GPU executor for a kern manifest (cubin + JSON + safetensors).
+"""Pure-Python single-GPU executor for a kaze manifest (cubin + JSON + safetensors).
 
 Runs a manifest directly through the CUDA Driver API (`cuda-python`), PyTorch
 (device allocations, CUDA graphs, BF16 GEMM) and `safetensors`, with no Rust

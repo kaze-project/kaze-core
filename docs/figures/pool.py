@@ -56,7 +56,7 @@ el(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" h
 el(f'<rect width="{W}" height="{H}" fill="#ffffff"/>')
 
 text(32, 42, "A and B share a prompt prefix", 19, 700, INK)
-text(32, 64, "What kern-pool does with their KV memory, in three steps.", 12.5, 400, BODY)
+text(32, 64, "What kaze-pool does with their KV memory, in three steps.", 12.5, 400, BODY)
 x = 32
 for style, label in [("lease", "written by its lease"), ("frozen", "frozen: read-only, shareable"), ("empty", "leased, still empty")]:
     swatch(x, 84, style)

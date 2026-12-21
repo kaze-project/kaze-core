@@ -3,7 +3,7 @@ import "./verify-plan.css";
 
 // The plan of one program of a four-kernel manifest, drawn the way a query
 // planner draws a plan: operators, what flows between them, and what the
-// verifier knows about each. Every diagnostic below is `kern verify`'s own
+// verifier knows about each. Every diagnostic below is `kaze verify`'s own
 // line for that manifest with one edit.
 
 type Check = "wiring" | "dataflow" | "bounds" | "pins" | "index" | "unused" | "protocol";
@@ -74,7 +74,7 @@ const CHECKS: { id: Check; name: string; hint: string; rule: string; refused: st
   },
 ];
 
-const PASS = `$ kern verify figure.json
+const PASS = `$ kaze verify figure.json
  INFO figure.json: \`figure\` schema v7, verified
   rows      \`tokens\` <= 4096
   groups    \`seqs\` <= 128
@@ -159,7 +159,7 @@ function state(lens: Lens, ...mine: Check[]) {
 function Plan({ lens }: { lens: Lens }) {
   const note = (f: Flow) => (lens === "dataflow" ? f.life : lens === "protocol" && f.fill ? f.fill : f.size);
   return (
-    <svg className="vp-svg" viewBox="0 0 600 712" role="img" aria-label="The decode program of a four-kernel manifest as a plan: kernels A to D, the buffers between them, and what kern verify checks on each.">
+    <svg className="vp-svg" viewBox="0 0 600 712" role="img" aria-label="The decode program of a four-kernel manifest as a plan: kernels A to D, the buffers between them, and what kaze verify checks on each.">
       <defs>
         <marker id="vp-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
           <path d="M0 0 L8 4 L0 8 z" className="vp-arrowhead" />
@@ -259,7 +259,7 @@ export default function VerifyPlan() {
       </div>
 
       <div className="vp-panel">
-        <div className="vp-checks" role="tablist" aria-label="What kern verify checks">
+        <div className="vp-checks" role="tablist" aria-label="What kaze verify checks">
           <button type="button" role="tab" aria-selected={lens === "all"} className={`vp-check${lens === "all" ? " active" : ""}`} onClick={() => setLens("all")}>
             <span className="vp-check-name">The whole plan</span>
             <span className="vp-check-hint">7 checks, one pass, no GPU</span>
@@ -286,7 +286,7 @@ export default function VerifyPlan() {
           ) : (
             <>
               <p className="vp-rule">
-                A manifest is a plan: kernels, the buffers between them, the state they share. <code>kern verify</code> reports every
+                A manifest is a plan: kernels, the buffers between them, the state they share. <code>kaze verify</code> reports every
                 diagnostic in one pass, before anything touches a GPU.
               </p>
               <pre className="vp-pass">{PASS}</pre>

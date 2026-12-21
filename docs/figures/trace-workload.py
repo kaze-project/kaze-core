@@ -160,8 +160,8 @@ P3X = 844
 
 for px, tag, title, cmd in [
     (P1X, "(a)", "Online Trace", "--trace"),
-    (P2X, "(b)", "Shape × KV Buckets", "kern workload"),
-    (P3X, "(c)", "Offline Replay", "kern bench"),
+    (P2X, "(b)", "Shape × KV Buckets", "kaze workload"),
+    (P3X, "(c)", "Offline Replay", "kaze bench"),
 ]:
     rect(px, PY, PW, PH, r=8, fill="#FFFFFF", stroke=RULE, sw=1.0)
     txt(px + 18, PY + 29, f"{tag} {title}", size=14.5, weight=700, fill=INK, family=SERIF)

@@ -1,7 +1,7 @@
 # tools/toy：不是模型的 manifest，给 serving 路径当门
 
-kern 不认识模型，只认 manifest 的 `fill` / `batch` 声明——所以一份手写的 manifest、
-一个几十行的整数 kernel，就能把 kern-serve 的 scheduler、kern-pool、runtime 整条路径
+kaze 不认识模型，只认 manifest 的 `fill` / `batch` 声明——所以一份手写的 manifest、
+一个几十行的整数 kernel，就能把 kaze-serve 的 scheduler、kaze-pool、runtime 整条路径
 跑起来，runtime 分不出它和 qwen3.8 的区别。toy 的全部意义是**精确**：答案要么对
 要么错，没有近平局可以争。
 
@@ -9,8 +9,8 @@ kern 不认识模型，只认 manifest 的 `fill` / `batch` 声明——所以�
 `gen.py` 出全部 artifact：
 
 ```
-python3 tools/toy/gen.py --out target/toy                     # nvcc 两个 cubin、10 份 manifest、tokenizer、权重、kern.toml
-python3 tools/e2e/e2e.py --config target/toy/kern.toml --reference tools/toy/model.py --gpus 0,1 --out results/
+python3 tools/toy/gen.py --out target/toy                     # nvcc 两个 cubin、10 份 manifest、tokenizer、权重、kaze.toml
+python3 tools/e2e/e2e.py --config target/toy/kaze.toml --reference tools/toy/model.py --gpus 0,1 --out results/
 ```
 
 ## 算术
@@ -49,11 +49,11 @@ S + 各头 carry 之和。位置 p 在成员 `p % w` 的本地位置 `p / w`，l
 （`segments [[1, 256], [255, 128]]`，与 push 的 `Split` 同一个切法）。每个成员算自己那些位置、
 那些头的部分和（`toy_dealt_partial`，旋转用全局位置），`nccl_allgather_i32` 收齐，
 `toy_combine` 按 u64 相加——整数加法，怎么切都是同一串比特，所以三份 manifest 逐 token
-相同。twin 是 w = 1 的同一份（没有 topology、shard、collective），可以单卡 `kern run`、
-`kern test`、`kern cut`；它的 line 按 `segments` 切开正好是各成员的 line，H2 拿 twin 的
+相同。twin 是 w = 1 的同一份（没有 topology、shard、collective），可以单卡 `kaze run`、
+`kaze test`、`kaze cut`；它的 line 按 `segments` 切开正好是各成员的 line，H2 拿 twin 的
 PP2 当 P、`toy-dcp` 当 D。`test_model.py` 在 CPU 上锁住这两件事。
 
-每种再出一份 `-ref`：同样的 manifest，cubin 换成 128 线程块的构建，做 `kern test` 的
+每种再出一份 `-ref`：同样的 manifest，cubin 换成 128 线程块的构建，做 `kaze test` 的
 A——五种形状的每个 kernel 都过 A/B（`toy-dcp` 的是 twin 的 `-ref`；多 rank 的两份不做 A/B，
 e2e 拿 twin 对它们）。尺寸在 `gen.py` 里改；kernel 写满、读满每个槽
 和每条 line，runtime 的分页、拷贝按真尺寸做。
@@ -63,6 +63,6 @@ e2e 拿 twin 对它们）。尺寸在 `gen.py` 里改；kernel 写满、读满�
 测 state 的路径：分页、每页 checkpoint、请求末快照、前缀命中、slot
 用满时的淘汰、投机轮的 count 与回滚、`--rows 1`、chunked prefill、graph 捕获。每个门
 都是逐 token 精确的，包括真模型上只能"报不门"的 warm 对 cold。
-`toy-dcp*` 测复制组（kern-serve 的 `Ranks` 复制模式）：每个位置只由一个成员写、本地
+`toy-dcp*` 测复制组（kaze-serve 的 `Ranks` 复制模式）：每个位置只由一个成员写、本地
 seq_len 可以是 0（L < w）、本地页表跨页、pad 页没人读、NCCL 在图里、什么都不留。
-不测 kernel 数值和性能——那是 `kern test` 和真模型 e2e 的事（docs/serve.md）。
+不测 kernel 数值和性能——那是 `kaze test` 和真模型 e2e 的事（docs/serve.md）。

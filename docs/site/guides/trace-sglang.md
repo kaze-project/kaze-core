@@ -1,6 +1,6 @@
 # Trace an SGLang server
 
-A kern manifest hosted in SGLang can record every GPU kernel its process runs:
+A kaze manifest hosted in SGLang can record every GPU kernel its process runs:
 when it started and how long it took, stamped by the GPU itself, and which
 call of the manifest launched it. SGLang is not patched and the model does not
 change; recording is one environment variable on the server.
@@ -14,7 +14,7 @@ models and shows what to ask of the files.
 | | |
 | --- | --- |
 | GPU | B300 / GB300 (`sm_103a`), what the published kernel bundles are built for |
-| kern | `pip install "kern-llm>=0.5.0"` inside the SGLang image |
+| kaze | `pip install "kaze-llm>=0.5.0"` inside the SGLang image |
 | libcupti | 13.4, as the first `libcupti.so` on the loader path |
 | SGLang | unmodified; `lmsysorg/sglang:dev-kimi-k31-pro-cu134` runs both models below |
 
@@ -35,20 +35,20 @@ host:
 
 ```sh
 docker run -it --gpus '"device=0"' --network host --ipc host --shm-size 16g \
-  -v ~/.cache/huggingface:/root/.cache/huggingface -v /var/kern-trace:/var/kern-trace \
+  -v ~/.cache/huggingface:/root/.cache/huggingface -v /var/kaze-trace:/var/kaze-trace \
   lmsysorg/sglang:dev-kimi-k31-pro-cu134 bash
 ```
 
-Inside it, install kern and fetch the model's bundle, the one
+Inside it, install kaze and fetch the model's bundle, the one
 [Run a model](/guides/run-a-model) uses; its `-sglang` manifests run on SGLang's
-memory. The server is then started as usual, with `KERN_TRACE_DIR` added:
+memory. The server is then started as usual, with `KAZE_TRACE_DIR` added:
 
 ```sh
-pip install "kern-llm>=0.5.0"
+pip install "kaze-llm>=0.5.0"
 python3 -c "from huggingface_hub import snapshot_download; snapshot_download('Pegainfer/kern-qwen38-sm103', local_dir='kern-qwen38')"
 
-KERN_TRACE_DIR=/var/kern-trace \
-KERN_MANIFEST=kern-qwen38/manifests/qwen3.8-27b-rsi-sglang.json KERN_KERNELS=kern-qwen38/cubins \
+KAZE_TRACE_DIR=/var/kaze-trace \
+KAZE_MANIFEST=kern-qwen38/manifests/qwen3.8-27b-rsi-sglang.json KAZE_KERNELS=kern-qwen38/cubins \
 sglang serve --model-path Qwen/Qwen3.8-27B \
   --page-size 64 --attention-backend trtllm_mha --mamba-radix-cache-strategy extra_buffer \
   --disable-prefill-cuda-graph --max-running-requests 128 --cuda-graph-max-bs-decode 128 \
@@ -59,8 +59,8 @@ Serve traffic as usual, then close the pair of files being written, from the
 host or inside the container:
 
 ```sh
-touch /var/kern-trace/rotate
-ls /var/kern-trace/date=*/rank=0/
+touch /var/kaze-trace/rotate
+ls /var/kaze-trace/date=*/rank=0/
 # 095324.kernels.parquet  095324.steps.parquet
 ```
 
@@ -80,21 +80,21 @@ What the files hold:
 
 ## Kimi-K3.1 Pro decode on two nodes
 
-kern runs Kimi-K3.1 Pro's decode at TP8 / DCP8 over two nodes of four GPUs as
+kaze runs Kimi-K3.1 Pro's decode at TP8 / DCP8 over two nodes of four GPUs as
 the decode instance of an SGLang prefill/decode deployment; the prefill
 instance, router, and container setup (IMEX channel, unlimited memlock, and
 cluster `NCCL_SOCKET_IFNAME` / `GLOO_SOCKET_IFNAME`) are
 [kern-k31's](https://github.com/pegainfer-project/kern-k31/blob/main/docs/try-in-sglang.md).
-Mount `/var/kern-trace` into the same image on both decode nodes and run the
-decode command with `KERN_TRACE_DIR` added (`--node-rank 0` and `1`):
+Mount `/var/kaze-trace` into the same image on both decode nodes and run the
+decode command with `KAZE_TRACE_DIR` added (`--node-rank 0` and `1`):
 
 ```sh
-pip install "kern-llm>=0.5.0"
+pip install "kaze-llm>=0.5.0"
 python3 -c "from huggingface_hub import snapshot_download; snapshot_download('Pegainfer/kern-k31-sm103', local_dir='kern-k31')"
 
 MOONCAKE_PROTOCOL=nvlink MC_FORCE_MNNVL=1 SGLANG_MOONCAKE_CUSTOM_MEM_POOL=NVLINK \
-KERN_TRACE_DIR=/var/kern-trace \
-KERN_MANIFEST=kern-k31/manifests/kimi-k31-d-tp8-sglang.json \
+KAZE_TRACE_DIR=/var/kaze-trace \
+KAZE_MANIFEST=kern-k31/manifests/kimi-k31-d-tp8-sglang.json \
 python3 -m sglang.launch_server --model-path moonshotai/Kimi-K3.1-Pro --trust-remote-code \
   --tp-size 8 --dcp-size 8 --nnodes 2 --node-rank <0|1> --dist-init-addr <D node 0>:<port> \
   --disaggregation-mode decode --disaggregation-transfer-backend mooncake \
@@ -111,14 +111,14 @@ nodes, then read the eight directories as one trace: the ranks share a clock
 ## Read a trace
 
 The examples run on a sample trace of the Qwen3.8-27B server above, published
-as [`Pegainfer/kern-traces`](https://huggingface.co/datasets/Pegainfer/kern-traces):
+as [`Pegainfer/kaze-traces`](https://huggingface.co/datasets/Pegainfer/kaze-traces):
 384 requests of 2048 prompt tokens and 256 output tokens at 32 concurrent, 2.6
 million kernels in 11.3 MB. DuckDB reads it where it is; for a trace of your
 own, the path is `<dir>/date=*/rank=*/*.steps.parquet`.
 
 ```sql
-CREATE VIEW steps   AS SELECT * FROM read_parquet('hf://datasets/Pegainfer/kern-traces/qwen3.8-27b-sglang/date=*/rank=*/*.steps.parquet');
-CREATE VIEW kernels AS SELECT * FROM read_parquet('hf://datasets/Pegainfer/kern-traces/qwen3.8-27b-sglang/date=*/rank=*/*.kernels.parquet');
+CREATE VIEW steps   AS SELECT * FROM read_parquet('hf://datasets/Pegainfer/kaze-traces/qwen3.8-27b-sglang/date=*/rank=*/*.steps.parquet');
+CREATE VIEW kernels AS SELECT * FROM read_parquet('hf://datasets/Pegainfer/kaze-traces/qwen3.8-27b-sglang/date=*/rank=*/*.kernels.parquet');
 ```
 
 Where the GPU time goes, by program and operator:
@@ -163,8 +163,8 @@ FROM kernels GROUP BY ALL ORDER BY 1;
 | false | 2484851 | 71.79 |
 | true | 125835 | 0.43 |
 
-Every column, the files' metadata (`kern.hes` says the GPU stamped the
-kernels, `kern.dropped_records` how many records were lost) and more uses are
+Every column, the files' metadata (`kaze.hes` says the GPU stamped the
+kernels, `kaze.dropped_records` how many records were lost) and more uses are
 in the [trace format](/reference/traces) reference.
 
 ## What recording costs

@@ -14,8 +14,8 @@ before execution, then uses that verified structure to allocate and dispatch.
 4. **Load-time module checks:** the runtime resolves digest-pinned device
    modules and validates the declared launch interface against the loaded code.
 
-`kern verify` performs the first three layers without a GPU. `kern run` and
-`kern test` continue through module loading and execution.
+`kaze verify` performs the first three layers without a GPU. `kaze run` and
+`kaze test` continue through module loading and execution.
 
 ## Execution
 

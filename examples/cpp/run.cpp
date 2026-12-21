@@ -4,7 +4,7 @@
 // decode or speculative rounds solely through `Protocol`, and prints emitted
 // token IDs. Zero Rust, PyTorch, or tokenizer dependencies.
 //
-//   ./kern-run --manifest model.json --kernels cubins/ --weights ckpt/ --tokens 791,6864,315 --steps 32
+//   ./kaze-run --manifest model.json --kernels cubins/ --weights ckpt/ --tokens 791,6864,315 --steps 32
 
 #include "executor.hpp"
 
@@ -29,7 +29,7 @@ std::vector<int64_t> parse_tokens(const std::string& s) {
     return out;
 }
 
-std::vector<int64_t> generate(kern::Executor& rt, const std::vector<int64_t>& prompt_ids,
+std::vector<int64_t> generate(kaze::Executor& rt, const std::vector<int64_t>& prompt_ids,
                               int64_t steps, std::optional<int64_t> rows, bool use_graph) {
     const auto& p = rt.protocol;
     const auto& chunk_fwd = p.chunk_forward();
@@ -124,7 +124,7 @@ int main(int argc, char** argv) {
 
     try {
         auto t0 = std::chrono::steady_clock::now();
-        kern::Executor rt(kern::Manifest::load(manifest_path), kernels_dir, weights, capacity, 2, gpu);
+        kaze::Executor rt(kaze::Manifest::load(manifest_path), kernels_dir, weights, capacity, 2, gpu);
         rt.init_single_sequence(1);
         auto t1 = std::chrono::steady_clock::now();
         auto out = generate(rt, prompt_ids, steps, rows, !eager);

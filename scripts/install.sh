@@ -1,35 +1,35 @@
 #!/bin/sh
-# Install the kern and kern-serve binaries from a GitHub release.
+# Install the kaze and kaze-serve binaries from a GitHub release.
 #
-#   curl -fsSL https://kern-baa.pages.dev/install.sh | sh
+#   curl -fsSL https://core.kaze-project.org/install.sh | sh
 #
-#   KERN_VERSION      release tag to install (default: latest)
-#   KERN_INSTALL_DIR  where the binary goes (default: ~/.local/bin)
-#   KERN_BASE_URL     where the release assets are (default: GitHub releases)
+#   KAZE_VERSION      release tag to install (default: latest)
+#   KAZE_INSTALL_DIR  where the binary goes (default: ~/.local/bin)
+#   KAZE_BASE_URL     where the release assets are (default: GitHub releases)
 #
-# Downloads kern-<arch>-unknown-linux-gnu.tar.gz and its checksum, verifies,
-# installs two files (`kern server` finds kern-serve beside itself). Nothing
+# Downloads kaze-<arch>-unknown-linux-gnu.tar.gz and its checksum, verifies,
+# installs two files (`kaze server` finds kaze-serve beside itself). Nothing
 # else is written. Then it looks at the machine
-# and says what `kern run` will need that it cannot see, without failing.
+# and says what `kaze run` will need that it cannot see, without failing.
 set -eu
 
-repo=pegainfer-project/kern
-version=${KERN_VERSION:-latest}
-dir=${KERN_INSTALL_DIR:-$HOME/.local/bin}
+repo=kaze-project/kaze-core
+version=${KAZE_VERSION:-latest}
+dir=${KAZE_INSTALL_DIR:-$HOME/.local/bin}
 
-say() { printf 'kern install: %s\n' "$*"; }
-warn() { printf 'kern install: warning: %s\n' "$*" >&2; }
-die() { printf 'kern install: %s\n' "$*" >&2; exit 1; }
+say() { printf 'kaze install: %s\n' "$*"; }
+warn() { printf 'kaze install: warning: %s\n' "$*" >&2; }
+die() { printf 'kaze install: %s\n' "$*" >&2; exit 1; }
 
-[ "$(uname -s)" = Linux ] || die "kern runs on Linux only (this is $(uname -s))"
+[ "$(uname -s)" = Linux ] || die "kaze runs on Linux only (this is $(uname -s))"
 case $(uname -m) in
   x86_64) target=x86_64-unknown-linux-gnu ;;
   aarch64 | arm64) target=aarch64-unknown-linux-gnu ;;
-  *) die "no release for $(uname -m); build from source: cargo install --git https://github.com/$repo kern-run" ;;
+  *) die "no release for $(uname -m); build from source: cargo install --git https://github.com/$repo kaze-run" ;;
 esac
 
-if [ -n "${KERN_BASE_URL:-}" ]; then
-  base=$KERN_BASE_URL
+if [ -n "${KAZE_BASE_URL:-}" ]; then
+  base=$KAZE_BASE_URL
 elif [ "$version" = latest ]; then
   base=https://github.com/$repo/releases/latest/download
 else
@@ -53,7 +53,7 @@ fi
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-asset=kern-$target.tar.gz
+asset=kaze-$target.tar.gz
 
 say "downloading $base/$asset"
 fetch "$base/$asset" "$tmp/$asset" || die "download failed; is $version a release with a $target build?"
@@ -65,9 +65,9 @@ have=$(digest "$tmp/$asset")
 
 tar -xzf "$tmp/$asset" -C "$tmp"
 mkdir -p "$dir"
-install -m 0755 "$tmp/kern" "$dir/kern"
-install -m 0755 "$tmp/kern-serve" "$dir/kern-serve"
-say "installed $("$dir/kern" --version) and $("$dir/kern-serve" --version) to $dir"
+install -m 0755 "$tmp/kaze" "$dir/kaze"
+install -m 0755 "$tmp/kaze-serve" "$dir/kaze-serve"
+say "installed $("$dir/kaze" --version) and $("$dir/kaze-serve" --version) to $dir"
 
 case ":$PATH:" in
   *":$dir:"*) ;;
@@ -76,12 +76,12 @@ esac
 
 # What the runtime will dlopen at first use; say now what is missing.
 if ! command -v nvidia-smi >/dev/null; then
-  warn "no nvidia-smi on PATH; kern needs an NVIDIA driver that supports CUDA 13 (r580 or newer)"
+  warn "no nvidia-smi on PATH; kaze needs an NVIDIA driver that supports CUDA 13 (r580 or newer)"
 else
   driver=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -1)
   case ${driver%%.*} in
     '' | *[!0-9]*) warn "could not read the driver version from nvidia-smi" ;;
-    *) [ "${driver%%.*}" -ge 580 ] || warn "driver $driver is older than r580; kern binds CUDA 13" ;;
+    *) [ "${driver%%.*}" -ge 580 ] || warn "driver $driver is older than r580; kaze binds CUDA 13" ;;
   esac
 fi
 

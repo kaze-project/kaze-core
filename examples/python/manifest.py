@@ -1,4 +1,4 @@
-"""Pure-Python reader for a kern manifest and its serving protocol.
+"""Pure-Python reader for a kaze manifest and its serving protocol.
 
 Reads a manifest JSON (schema v7), expands any `constants` table, evaluates
 the closed scalar expression set (`ceil_div`, `mul`, `add`, `clamp`), and
@@ -73,7 +73,7 @@ def eval_expr(expr: Any, vals: dict[str, int]) -> int:
 
 
 class Manifest:
-    """A parsed kern manifest with its `constants` expanded."""
+    """A parsed kaze manifest with its `constants` expanded."""
 
     def __init__(self, raw: dict[str, Any]):
         consts = raw.get("constants") or {}

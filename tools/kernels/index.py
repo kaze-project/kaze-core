@@ -40,8 +40,8 @@ def source(sha256):
 
 def cache_dir():
     """Where the runtime keeps fetched blobs; the import tools write there first so a local build runs before any upload."""
-    env = os.environ.get("KERN_CACHE_DIR")
-    return pathlib.Path(env) if env else pathlib.Path.home() / ".cache" / "kern"
+    env = os.environ.get("KAZE_CACHE_DIR")
+    return pathlib.Path(env) if env else pathlib.Path.home() / ".cache" / "kaze"
 
 
 def blob_path(sha256):
@@ -114,7 +114,7 @@ def pick(family, op, shape):
     for p in doc.get("pick", []):
         if (p["op"], p["shape"]) == (op, shape):
             return variant_by_name(family, p["variant"], doc)
-    raise KeyError(f"kernel family `{family}`: no pick for op `{op}` on shape `{shape}`; run kern bench and record one")
+    raise KeyError(f"kernel family `{family}`: no pick for op `{op}` on shape `{shape}`; run kaze bench and record one")
 
 
 def variant_by_name(family, name, doc=None):

@@ -1,29 +1,29 @@
-# Running a kern manifest as an SGLang model
+# Running a kaze manifest as an SGLang model
 
 ## Summary
 
-A kern manifest can now run as the model inside an unmodified SGLang
+A kaze manifest can now run as the model inside an unmodified SGLang
 nightly, loaded through a plugin, the way [vllm.md](vllm.md) does it for
 vLLM. SGLang keeps everything outside the forward pass: scheduling, the
 radix cache, the KV and recurrent-state pools, CUDA graphs, sampling and the
-API. kern runs the forward pass on the tensors SGLang allocates.
+API. kaze runs the forward pass on the tensors SGLang allocates.
 
 ```bash
-pip install kern-llm
+pip install kaze-llm
 hf download Pegainfer/kern-qwen38-sm103 --local-dir kern-qwen38
-KERN_MANIFEST=kern-qwen38/manifests/qwen3.8-27b-rsi-sglang.json KERN_KERNELS=kern-qwen38/cubins \
+KAZE_MANIFEST=kern-qwen38/manifests/qwen3.8-27b-rsi-sglang.json KAZE_KERNELS=kern-qwen38/cubins \
 sglang serve --model-path Qwen/Qwen3.8-27B \
   --page-size 64 --attention-backend trtllm_mha --mamba-radix-cache-strategy extra_buffer \
   --disable-prefill-cuda-graph --max-running-requests 128 --cuda-graph-max-bs-decode 128 \
   --chunked-prefill-size 8192
 ```
 
-There is no architecture override. The plugin registers kern's model class
+There is no architecture override. The plugin registers kaze's model class
 under the checkpoint's own architecture name, `Qwen3_5ForConditionalGeneration`,
 so SGLang still treats the model as what it is (pool layout, cache policy,
 defaults) and only the class that runs the forward changes. It does nothing
-unless `KERN_MANIFEST` is set. The page size and attention backend are set
-explicitly because kern's attention kernels are TRT-LLM-gen's on 64-token
+unless `KAZE_MANIFEST` is set. The page size and attention backend are set
+explicitly because kaze's attention kernels are TRT-LLM-gen's on 64-token
 pages.
 
 The manifest above is the one the [vLLM optimization loop](vllm-rsi-example.md)
@@ -33,22 +33,22 @@ transforms.
 
 State as of 2026-10-05, Qwen3.8-27B on one GB300, SGLang nightly `f70e8c68`:
 
-- **Correct, prefix cache on.** `kern test` of the SGLang manifest against
+- **Correct, prefix cache on.** `kaze test` of the SGLang manifest against
   its vLLM twin is bit-identical at every span. Greedy output inside SGLang
-  equals `kern run` for 48 of 48 tokens, and a request answered from cached
+  equals `kaze run` for 48 of 48 tokens, and a request answered from cached
   GDN snapshots matches the same request computed cold.
-- **Ahead on agent traffic.** In an hour of AgentX replay, SGLang + kern
+- **Ahead on agent traffic.** In an hour of AgentX replay, SGLang + kaze
   served 10.5% more requests and 7% more output tokens than SGLang running
   its own model with the same flags. Numbers are in [Results](#results).
 - **Multi-rank.** Kimi-K3's 93-layer decode runs at TP8 / DCP8 over two
-  4-GPU nodes, one kern rank per SGLang TP rank, and decodes 10–19% faster
+  4-GPU nodes, one kaze rank per SGLang TP rank, and decodes 10–19% faster
   per step than SGLang's own K3 forward with the same flags
   ([Multi-rank: Kimi-K3 decode](#multi-rank-kimi-k3-decode)).
 - **Scope.** Mixed chunks off. The adapter reads a small named contract
   from the manifest (see [Limits](#limits)).
 
 The rest of this note explains what SGLang's model interface gives an
-external runtime and where it differs from vLLM's, then what kern needed on
+external runtime and where it differs from vLLM's, then what kaze needed on
 its side.
 
 ## How SGLang hosts it
@@ -61,15 +61,15 @@ excerpts are from SGLang `f70e8c68`, trimmed.
 
 `load_plugins()` runs every entry point in the group `sglang.srt.plugins` in
 every process before the model loads (`srt/plugins/__init__.py`). A plugin
-function can do anything; kern's puts its class into the model registry
+function can do anything; kaze's puts its class into the model registry
 under the checkpoint's architecture:
 
 ```python
-# crates/kern-py/python/kern_sglang/__init__.py
+# crates/kaze-py/python/kaze_sglang/__init__.py
 def register() -> None:
-    if not os.environ.get("KERN_MANIFEST"):
+    if not os.environ.get("KAZE_MANIFEST"):
         return
-    ModelRegistry.models[ARCHITECTURE] = KernForCausalLM
+    ModelRegistry.models[ARCHITECTURE] = KazeForCausalLM
 ```
 
 SGLang then builds the class with the HF config and calls
@@ -81,7 +81,7 @@ forward may read only the `*_cpu` fields on the host, never a device tensor.
 ### 2. Memory comes from the config, not from the model
 
 vLLM asks every layer of the model for a cache spec, so the vLLM plugin's
-stub layers declare kern's layout and vLLM allocates it. SGLang never asks
+stub layers declare kaze's layout and vLLM allocates it. SGLang never asks
 the model. It recognizes a hybrid GDN model by its config class and builds
 the pools itself:
 
@@ -101,12 +101,12 @@ nightly with `--page-size 64`, dumped every tensor's shape and strides:
 | tensor | per layer | layout | indexed by |
 |---|---|---|---|
 | K, V | two separate arrays | `[tokens, 4, 256]` bf16 | token slot; page = slot / 64 |
-| conv | `[slots, 10240, 3]` bf16 | dim-major: the transpose of kern's `[3][10240]` | mamba slot (0 is a dummy) |
-| ssm | `[slots, 48, 128, 128]` f32 | as kern's | the same slot |
+| conv | `[slots, 10240, 3]` bf16 | dim-major: the transpose of kaze's `[3][10240]` | mamba slot (0 is a dummy) |
+| ssm | `[slots, 48, 128, 128]` f32 | as kaze's | the same slot |
 
 The model class cannot change any of this, and several of SGLang's defaults
 (page size, the mamba cache policy) key on the architecture name. So the
-plugin keeps the name, and kern adapts to SGLang's tensors instead.
+plugin keeps the name, and kaze adapts to SGLang's tensors instead.
 
 ### 3. Prefix caching asks the model for snapshots
 
@@ -148,11 +148,11 @@ request restores garbage from it, which is why the prefix-cache gate below
 compares cached requests with cold ones.
 
 SGLang's decode CUDA graph captures the whole `model.forward`, logits
-included, so kern's launches join it through `enqueue_after`'s events as
+included, so kaze's launches join it through `enqueue_after`'s events as
 they join vLLM's. Its prefill graph captures only a submodule with
 `.layers` and is turned off.
 
-## What kern needed
+## What kaze needed
 
 No change to the runtime or the manifest schema. Everything is a manifest
 transform, a plugin, and layout builds of existing kernels.
@@ -187,13 +187,13 @@ repo [`Pegainfer/kern-qwen38-sm103`](https://huggingface.co/Pegainfer/kern-qwen3
 `qwen3.8-27b-sglang.json` from the examples base, `qwen3.8-27b-rsi-sglang.json`
 from the loop's, next to its vLLM twin `qwen3.8-27b-rsi-vllm.json`.
 
-### The plugin: `kern_sglang`
+### The plugin: `kaze_sglang`
 
 The model class does five things:
 
 1. **Loads** the runtime in its constructor, inside SGLang's weight-loading
    window. SGLang measures free memory after loading to size its pools, so
-   kern's weights (53.7 GB) are counted.
+   kaze's weights (53.7 GB) are counted.
 2. **Binds** in `prepare_before_cuda_graph_capture`, which SGLang calls once
    the pools exist and before any warmup forward, and again whenever the
    pools move: each host state gets its tensor from the runner's pools, then
@@ -208,7 +208,7 @@ The model class does five things:
    through `decode`, every longer row through its own `prefill`. A row
    with a snapshot position is two `prefill` calls cut there, with the copy
    to the track slot in between.
-5. **Computes logits** through SGLang's `LogitsProcessor`, with kern's `head`
+5. **Computes logits** through SGLang's `LogitsProcessor`, with kaze's `head`
    program as the lm_head, so pruning, logprobs and hidden-state capture
    stay SGLang's.
 
@@ -220,11 +220,11 @@ reads the slot ids from it and ignores the rest.
 2026-10-05, tray04, one GB300 per server, SGLang nightly `f70e8c68`. Two
 servers ran side by side:
 
-- **SGLang + kern**: the plugin and the launch command at the top.
+- **SGLang + kaze**: the plugin and the launch command at the top.
 - **SGLang**: SGLang's own Qwen3.8 model with the same flags
   (`--page-size 64 --attention-backend trtllm_mha
   --mamba-radix-cache-strategy extra_buffer`). Attention runs the same
-  TRT-LLM-gen kernels as kern's; GDN, gemms and the small ops are SGLang's.
+  TRT-LLM-gen kernels as kaze's; GDN, gemms and the small ops are SGLang's.
 
 Both use `--max-running-requests 128 --chunked-prefill-size 8192
 --mem-fraction-static 0.85`.
@@ -233,10 +233,10 @@ Both use `--max-running-requests 128 --chunked-prefill-size 8192
 
 On the loop's manifest (`qwen3.8-27b-rsi-sglang.json`):
 
-- **Against its vLLM twin.** `kern test` replays the vLLM manifest's spans
+- **Against its vLLM twin.** `kaze test` replays the vLLM manifest's spans
   on the SGLang one: bit-identical at every span and in the logits. The
   layouts differ; the arithmetic does not.
-- **Inside SGLang against `kern run`.** A 38-token prose prompt, 48 greedy
+- **Inside SGLang against `kaze run`.** A 38-token prose prompt, 48 greedy
   tokens: identical.
 - **Prefix cache.** Each case is compared with the same request after
   `/flush_cache`:
@@ -246,7 +246,7 @@ On the loop's manifest (`qwen3.8-27b-rsi-sglang.json`):
     2 diverge at steps where the cold run's top two logprobs are equal.
 
 The examples-base manifest passed the same gates with two differences. Its
-greedy output follows `kern run` for 3 tokens: at the 4th, `kern run`'s own
+greedy output follows `kaze run` for 3 tokens: at the 4th, `kaze run`'s own
 top two are an exact tie, and the two runs take different sides. Its two
 concurrent divergences are at top-1/top-2 margins of 0.125.
 
@@ -257,7 +257,7 @@ Each server was driven by the aiperf command of
 concurrency 24, 3600 s, the same seed). Every server also ran with
 `--served-model-name qwen38 --enable-cache-report --enable-metrics`.
 
-| | SGLang | SGLang + kern |
+| | SGLang | SGLang + kaze |
 |---|---|---|
 | requests in 1 h (0 errors) | 970 | **1072** |
 | output tok/s | 217.8 | **233.0** |
@@ -266,24 +266,24 @@ concurrency 24, 3600 s, the same seed). Every server also ran with
 | request latency p50 ms | 17418 | **16306** |
 | prompt-cache hit | 74.0% | 72.1% |
 
-A second SGLang + kern hour served 1070 requests at 235.2 tok/s (ITL p50
+A second SGLang + kaze hour served 1070 requests at 235.2 tok/s (ITL p50
 24.5 ms), so the column repeats within 1%.
 
-- **kern served 10.5% more requests** and 7.0% more output tokens, with
+- **kaze served 10.5% more requests** and 7.0% more output tokens, with
   ITL p50 6% lower. Attention is the same kernel on both sides, so the
-  difference is the rest of the step: kern's GDN, gemm and fused small ops
+  difference is the rest of the step: kaze's GDN, gemm and fused small ops
   against SGLang's. ITL p99 is worse (180 vs 146 ms) for the reason it is
   under vLLM: an extend step runs one eager `prefill` call per request.
 - **Against vLLM.** The same manifest inside vLLM served 1528 requests in
   the loop's hour (on another tray, vLLM at 0.92 memory), with 93% of prompt
   tokens cached. Here both SGLang servers cache 72–74%, so the gap is in
-  how SGLang's cache holds up under this traffic, not in kern. Not yet
+  how SGLang's cache holds up under this traffic, not in kaze. Not yet
   profiled.
 
 ### Multi-rank: Kimi-K3 decode
 
 2026-10-13, two 4-GPU GB300 nodes over MNNVL, SGLang nightly `e6072935`
-(torch 2.14.1). The manifest is kern-k3-pp-prefill's 93-layer D
+(torch 2.14.1). The manifest is kaze-k3-pp-prefill's 93-layer D
 (`gen_stage.py --layers 93 --tp 8 --experts 896 --max-ctx 327680 --seqs 64
 --peer-ar`) moved onto SGLang's pools by its `k3_sglang.py`: the MLA latent
 as 64-row pages over SGLang's token rows, a KDA layer's recurrent state and
@@ -293,11 +293,11 @@ changes is `kda_core`, built to read the window in SGLang's
 to the D build on the same inputs. SGLang runs `--tp-size 8 --dcp-size 8
 --nnodes 2`, page 64, bf16 KV, f32 KDA state, radix cache off,
 `--max-running-requests 64`, decode graphs up to 64 rows;
-and `--load-format dummy` (kern reads its slices from files in under 2
+and `--load-format dummy` (kaze reads its slices from files in under 2
 minutes).
 
 - **Bind.** Every rank binds 162 host states (24 MLA, 69 × ssm and conv)
-  against SGLang's pools. Eager steps with `KERN_CHECK_ERRORS=1` end with
+  against SGLang's pools. Eager steps with `KAZE_CHECK_ERRORS=1` end with
   every error word 0. Each rank's `head` writes its slice of the vocab, and
   SGLang's logits processor gathers the slices over the TP group.
 - **Agreement.** On a unified server (one-token prompts are a one-row
@@ -312,22 +312,22 @@ minutes).
   as a fake-transfer decode server (`--disaggregation-mode decode
   --disaggregation-transfer-backend fake`: no prefill, the cache and the
   recurrent state are whatever the pools hold), each point one closed batch
-  of 256 tokens a request. TPOT p50 in ms, kern / the better of SGLang's
+  of 256 tokens a request. TPOT p50 in ms, kaze / the better of SGLang's
   MegaMoE EP8 (production) and MoE-TP: 1 × 8k 11.62 / 14.39 (TP), 8 × 8k
   15.98 / 18.72 (TP), 32 × 8k 25.44 / 28.40 (TP; one ~0.4 s host stall in
-  kern's batch, 24.0 without it), 64 × 8k 30.45 / 35.32 (EP), 32 × 32k
-  23.40 / 29.05 (TP). kern's own step is within 1 ms of its step inside
+  kaze's batch, 24.0 without it), 64 × 8k 30.45 / 35.32 (EP), 32 × 32k
+  23.40 / 29.05 (TP). kaze's own step is within 1 ms of its step inside
   vLLM; SGLang's K3 is slower than vLLM's (MoE-TP 14.39 against 9.98 at one
-  row), so the 27% kern lost at one row under vLLM is a 19% win here.
+  row), so the 27% kaze lost at one row under vLLM is a 19% win here.
 
 Scripts, logs and the gate and A/B tables:
-`~/bench_results/2026-10-13-kern-sglang-k3-ab`.
+`~/bench_results/2026-10-13-kaze-sglang-k3-ab`.
 
 ## Tracing
 
-With `KERN_TRACE_DIR` set, the plugin keeps every kernel the model's process
+With `KAZE_TRACE_DIR` set, the plugin keeps every kernel the model's process
 runs, stamped by the GPU itself (CUPTI's hardware event system,
-[runtime.md](runtime.md) "Tracing"), in the Parquet files kern-serve's
+[runtime.md](runtime.md) "Tracing"), in the Parquet files kaze-serve's
 `--trace-dir` writes ([serve.md](serve.md) "Tracing"): per rank and quarter
 hour, a `kernels` file with one row per kernel and a `steps` file with one
 row per program issue.
@@ -338,8 +338,8 @@ pip install --no-deps --target /opt/cupti 'nvidia-cuda-cupti==13.4.*'
 ln -s libcupti.so.13 /opt/cupti/nvidia/cu13/lib/libcupti.so
 export LD_LIBRARY_PATH=/opt/cupti/nvidia/cu13/lib:$LD_LIBRARY_PATH
 
-KERN_TRACE_DIR=/var/kern-trace KERN_MANIFEST=... sglang serve ...
-touch /var/kern-trace/rotate    # close the files being written, to read them now
+KAZE_TRACE_DIR=/var/kaze-trace KAZE_MANIFEST=... sglang serve ...
+touch /var/kaze-trace/rotate    # close the files being written, to read them now
 ```
 
 - **A prefill** is one eager `prefill` step per request, each kernel under
@@ -347,15 +347,15 @@ touch /var/kern-trace/rotate    # close the files being written, to read them no
 - **A decode step** is SGLang's CUDA graph, which SGLang replays without
   calling the model. While SGLang captures, the runtime keeps which call
   added each kernel node; torch's graph hooks tell it when a graph is
-  launched (`kern.trace`). Every replay is then one `decode` step and
+  launched (`kaze.trace`). Every replay is then one `decode` step and
   one `head` step, numbered in a row, `graph` true, with the kernels and
   labels of the same programs run eagerly.
 - **SGLang's own kernels** are rows with a null `seq`: sampling, the
   metadata it updates per step, and the nodes it captures into the decode
-  graph beside kern's (the attention metadata update, the recurrent-state
+  graph beside kaze's (the attention metadata update, the recurrent-state
   tracking, a few elementwise ops).
-- **Whether to believe a file** is in its metadata: `kern.hes` says the GPU
-  stamped the kernels, `kern.dropped_records` how many records were lost.
+- **Whether to believe a file** is in its metadata: `kaze.hes` says the GPU
+  stamped the kernels, `kaze.dropped_records` how many records were lost.
 
 The tracer starts in `register()`, which SGLang calls in every process
 before it loads the model: the hardware event system is chosen before a
@@ -481,5 +481,5 @@ steps would be rows no step claims.
   metadata and `track_mamba_states_all_layers` from SGLang's modules, so an
   SGLang bump is checked against the stub probe and the gates above.
 - **Named contract.** As under vLLM, the adapter finds inputs and programs
-  by name, documented at the top of `crates/kern-py/python/kern_sglang/model.py`.
+  by name, documented at the top of `crates/kaze-py/python/kaze_sglang/model.py`.
   Another model needs a transform that produces the same contract.

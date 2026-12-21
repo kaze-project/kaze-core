@@ -1,6 +1,6 @@
 ---
 layout: false
-title: kern
+title: kaze
 ---
 
 <script setup>

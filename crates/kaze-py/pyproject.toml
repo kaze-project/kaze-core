@@ -1,0 +1,32 @@
+[build-system]
+requires = ["maturin>=1.8,<2"]
+build-backend = "maturin"
+
+[project]
+name = "kaze-llm"
+description = "The kaze runtime for Python, and the plugins that run a kaze manifest as a vLLM or SGLang model"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+dynamic = ["version"]
+classifiers = [
+    "Programming Language :: Rust",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Operating System :: POSIX :: Linux",
+    "Environment :: GPU :: NVIDIA CUDA :: 13",
+]
+
+[project.urls]
+Source = "https://github.com/kaze-project/kaze-core"
+Documentation = "https://core.kaze-project.org"
+
+[project.entry-points."vllm.general_plugins"]
+kaze = "kaze_vllm:register"
+
+[project.entry-points."sglang.srt.plugins"]
+kaze = "kaze_sglang:register"
+
+[tool.maturin]
+module-name = "kaze._kaze"
+python-source = "python"
+python-packages = ["kaze_vllm", "kaze_sglang"]
